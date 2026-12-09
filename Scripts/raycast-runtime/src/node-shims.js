@@ -1620,13 +1620,13 @@ const querystring = {
     return out;
   },
   stringify(object) {
-    const params = new URLSearchParams();
+    const pairs = [];
     for (const key of Object.keys(object || {})) {
       const value = object[key];
-      if (Array.isArray(value)) for (const item of value) params.append(key, item);
-      else params.append(key, value);
+      if (Array.isArray(value)) for (const item of value) pairs.push([key, String(item)]);
+      else pairs.push([key, String(value)]);
     }
-    return params.toString();
+    return pairs.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join("&");
   },
   escape: encodeURIComponent,
   unescape: decodeURIComponent,

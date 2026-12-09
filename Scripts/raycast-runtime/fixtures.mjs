@@ -5,6 +5,7 @@
 
 import { createHarness, bootConfig, describeTree } from "./test.mjs";
 import { statSync } from "node:fs";
+import { stringify as stringifyQuery } from "node:querystring";
 import { transformSync } from "esbuild";
 import { runModuleFixtures } from "./modules-fixtures.mjs";
 import { runOAuthFixtures } from "./oauth-fixtures.mjs";
@@ -319,6 +320,21 @@ export default function Command() {
   ];
   return <Detail markdown={parts.join("\\n")} />;
 }
+`;
+
+const querystringCases = [
+  { text: "hello world", from: "en_US", to: "zh_CN" },
+  { text: "C++ and A+B" },
+  { "source text": "中文\n100% & #?='!()~" },
+  { text: ["hello world", "C++", "中文"] },
+];
+
+const querystringSource = `
+const querystring = require("node:querystring");
+
+module.exports.default = () => {
+  globalThis.__querystring = ${JSON.stringify(querystringCases)}.map((input) => querystring.stringify(input));
+};
 `;
 
 const slowBufferSource = `
@@ -1164,6 +1180,16 @@ export async function runFixtures() {
       "ERR_INVALID_URL_SCHEME",
     ];
     expected.forEach((value, index) => check(`shim ${index}: ${value}`, markdown[index] === value, markdown[index]));
+  });
+
+  await run("querystring preserves text passed to Apple Translate", querystringSource, "no-view", async (harness) => {
+    const result = harness.call("globalThis.__querystring");
+    querystringCases.forEach((input, index) => {
+      const expected = stringifyQuery(input);
+      check(`querystring matches Node: ${expected}`, result?.[index] === expected, result?.[index]);
+    });
+    const shortcutText = decodeURIComponent(result?.[0]?.split("&")[0]?.slice("text=".length) ?? "");
+    check("shortcut percent-decoding preserves spaces", shortcutText === "hello world", shortcutText);
   });
 
   await run("createRequire resolves through the module registry", createRequireSource, "view", async (harness) => {
