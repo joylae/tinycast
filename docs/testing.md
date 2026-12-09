@@ -566,6 +566,8 @@ prefs, caches, TCC grants and login item, so this cannot disturb an installed co
 
 - The palette, clipboard, emoji, File Search, and all three Notes shortcuts fire; a per-app shortcut
   toggles that app
+- Close an app's last window while leaving it active: one press of its shortcut reopens a window in
+  front. Repeat with every window minimized; with a visible normal or floating window, it still hides
 - Recording captures a shortcut, and the old binding does not fire while recording
 - A conflicting binding is rejected and names its current owner
 - A double-tap binding fires; Hyper Key remaps and its status dot is green

@@ -57,12 +57,11 @@ enum AppLauncher {
         NSWorkspace.shared.open(url)
     }
 
-    /// Focus the app if it isn't frontmost, hide it if it is, launch it if it isn't running.
     @MainActor
     static func toggle(bundleID: String) {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .first
-        if let running, running.isActive {
+        if let running, running.isActive, hasVisibleWindow(processID: running.processIdentifier) {
             running.hide()
             return
         }
@@ -76,6 +75,19 @@ enum AppLauncher {
             // Running app whose bundle URL can't be resolved (moved or deleted since launch).
             running.unhide()
             running.activate()
+        }
+    }
+
+    private static func hasVisibleWindow(processID: pid_t) -> Bool {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        return windows.contains { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == processID,
+                let layer = window[kCGWindowLayer as String] as? Int
+            else { return false }
+            return layer >= NSWindow.Level.normal.rawValue && layer < NSWindow.Level.mainMenu.rawValue
+                && (window[kCGWindowAlpha as String] as? Double ?? 0) > 0
         }
     }
 

@@ -52,6 +52,14 @@ return `OSStatus` synchronously, preserving event order and hold-to-talk release
 - **`HyperKeyTap`'s callback never waits on the main actor.** Every keystroke on the Mac passes through
   it, so the engine runs on the tap's own thread and only effects hop to main.
 
+## Application shortcuts
+
+A per-app shortcut hides the active app only while it has a visible application window. With no
+on-screen window, including when every window is minimized, it instead opens the app through
+`NSWorkspace` so the app handles reopening and activation on the first press. The window check reads
+the owning PID, layer and opacity from Window Server without requesting Accessibility or reading
+window titles; windows at menu-bar level or above do not count as application windows.
+
 ## Persistence
 
 Bindings persist as JSON strings under `hotkey.<action>` UserDefaults keys, computed in one place —
