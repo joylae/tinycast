@@ -96,8 +96,8 @@ jobs:
           UPSTREAM_TAG: ${{ needs.check.outputs.upstream_tag }}
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@https://github.com"
-          git remote add upstream https://github.com
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/conversun/tinycast-cn.git
           git fetch --no-tags upstream "refs/tags/${UPSTREAM_TAG}"
           # Called on the main shell, never down a pipe: a subshell's `exit` would not stop the step.
           report() {
@@ -166,7 +166,7 @@ jobs:
 
           \`\`\`sh
           git switch -c sync/${UPSTREAM_TAG} main
-          git fetch --no-tags https://github.com refs/tags/${UPSTREAM_TAG}
+          git fetch --no-tags https://github.com/conversun/tinycast-cn.git refs/tags/${UPSTREAM_TAG}
           git merge FETCH_HEAD
           \`\`\`
 
