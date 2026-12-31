@@ -3,8 +3,16 @@ import SwiftUI
 @main
 enum TinycastLaunch {
     static func main() {
+        // A test host starts no app, so no suite ever runs under its hotkeys, monitors or prefs.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+            return NSApplication.shared.run()
+        }
+        LaunchedExecutable.pin()
         AppSettings.pinLanguage()
-        TinycastApp.main()
+        switch ProcessRole.current {
+        case .main: TinycastApp.main()
+        case .settings: SettingsApp.main()
+        }
     }
 }
 
@@ -76,16 +84,12 @@ struct TinycastApp: App {
             Button("Check for Updates…") { AppCore.shared.updateCoordinator.checkForUpdates() }
         }
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { AppCore.shared.settingsCoordinator.showSettings() }
+            Button("Settings…") { AppCore.shared.launcherCoordinator.runCommand(.settings) }
                 .keyboardShortcut(",")
         }
         CommandGroup(replacing: .appTermination) {
-            Button("Close Window") {
-                // The chat window closes itself when it is in front; otherwise ⌘Q is Settings'.
-                guard !AppCore.shared.aiChatCoordinator.closeWindowIfKey() else { return }
-                AppCore.shared.settingsCoordinator.closeSettings()
-            }
-            .keyboardShortcut("q")
+            Button("Close Window") { _ = AppCore.shared.aiChatCoordinator.closeWindowIfKey() }
+                .keyboardShortcut("q")
         }
     }
 }

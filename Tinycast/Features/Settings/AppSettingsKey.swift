@@ -1,6 +1,6 @@
 import Foundation
 
-/// The UserDefaults keys `AppSettings` owns; `CaseIterable` so the backup harness enumerates them.
+/// The UserDefaults keys `AppSettings` owns; `CaseIterable` so a suite enumerates them.
 enum AppSettingsKey: String, CaseIterable {
     // Every raw value is spelled out so renaming a case can never rename a persisted key.
     case clipboardEnabled = "clipboardEnabled"
@@ -12,6 +12,7 @@ enum AppSettingsKey: String, CaseIterable {
     case hyperKeyIncludesShift = "hyperKeyIncludesShift"
     case hyperKeyQuickPress = "hyperKeyQuickPress"
     case hyperKeySecureInputCompatibility = "hyperKeySecureInputCompatibility"
+    case emojiEnabled = "emojiEnabled"
     case emojiSkinTone = "emojiSkinTone"
     case emojiGridColumns = "emojiGridColumns"
     case showInMenuBar = "showInMenuBar"
@@ -24,6 +25,9 @@ enum AppSettingsKey: String, CaseIterable {
     case interfaceSize = "interfaceSize"
     case compactMode = "compactMode"
     case compactBarCommands = "compactBarCommands"
+    case widgetLayout = "widgetLayout"
+    case weatherPlace = "weatherPlace"
+    case widgetFlight = "widgetFlight"
     case searchScopes = "launcherSearchScopes"
     case launcherShowsSuggestions = "launcherShowsSuggestions"
     case rootSearchSensitivity = "rootSearchSensitivity"
@@ -31,6 +35,7 @@ enum AppSettingsKey: String, CaseIterable {
     case autoSwitchInputSource = "autoSwitchInputSource"
     case paletteDraggable = "paletteDraggable"
     case animationsEnabled = "animationsEnabled"
+    case iconStyle = "iconStyle"
     case palettePosition = "palettePosition"
     case paletteExpandedCenterDisplays = "paletteExpandedCenterDisplays"
     case fileSearchEnabled = "fileSearchEnabled"
@@ -38,6 +43,7 @@ enum AppSettingsKey: String, CaseIterable {
     case fileSearchIgnorePatterns = "fileSearchIgnorePatterns"
     case fileSearchRemovedDefaultPatterns = "fileSearchRemovedDefaultPatterns"
     case fileSearchShowInLauncher = "fileSearchShowInLauncher"
+    case fileSearchIncludesHiddenFiles = "fileSearchIncludesHiddenFiles"
     case notesEnabled = "notesEnabled"
     case notesRendersMarkdown = "notesRendersMarkdown"
     case notesShowsFormattingBar = "notesShowsFormattingBar"
@@ -92,6 +98,8 @@ enum AppSettingsKey: String, CaseIterable {
     case aiWebSearch = "aiWebSearch"
     case aiChoices = "aiChoices"
     case aiExpandsReasoning = "aiExpandsReasoning"
+    case aiUsageMenuBar = "aiUsageMenuBar"
+    case aiUsageAlerts = "aiUsageAlerts"
     case aiSystemPrompt = "aiSystemPrompt"
     case aiSystemPromptEnabled = "aiSystemPromptEnabled"
     case aiRetention = "aiRetentionDays"
@@ -121,5 +129,8 @@ enum AppSettingsKey: String, CaseIterable {
     case dictationLanguage = "dictationLanguage"
     case supportReminders = "supportReminders"
     case settingsFileEnabled = "settingsFileEnabled"
+    case iCloudSyncEnabled = "iCloudSyncEnabled"
+    case iCloudSyncDisabledCategories = "iCloudSyncDisabledCategories"
+    case iCloudSyncOptedInCategories = "iCloudSyncOptedInCategories"
     case allowedDeepLinks = "allowedDeepLinks"
 }

@@ -12,7 +12,9 @@ struct LauncherList: View {
     let matchCount: Int
     /// Changes only when the list should scroll, so mouse selection never yanks it.
     let scroll: ScrollIntent
-    /// The card at flat index 0, when one leads. At most one ever does.
+    let widgetSlots: [WidgetLayout.Slot]
+    let selectedWidget: LauncherWidget?
+    let onWidgetActions: (LauncherWidget) -> Void
     var card: LeadCard?
     var cardSelected = false
     var onActivateCard: () -> Void = {}
@@ -88,6 +90,7 @@ struct LauncherList: View {
     }
 
     private var firstRowSelected: Bool {
+        if selectedWidget != nil { return true }
         if card != nil { return cardSelected }
         return selectedRowID != nil && selectedRowID == (favorites.first?.id ?? results.first?.id)
     }
@@ -156,12 +159,21 @@ struct LauncherList: View {
     var body: some View {
         let rows = rows
         return Group {
-            if results.isEmpty && favorites.isEmpty && card == nil && files == nil && fallbacks == nil {
+            if widgetSlots.isEmpty && results.isEmpty && favorites.isEmpty && card == nil && files == nil
+                && fallbacks == nil
+            {
                 EmptyResults(text: String(localized: "No apps found"))
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
+                            if !widgetSlots.isEmpty {
+                                WidgetRow(
+                                    slots: widgetSlots, selected: selectedWidget, onActions: onWidgetActions
+                                )
+                                .padding(.bottom, metrics.spacing.xs)
+                                .selectionFrame(selectedWidget != nil)
+                            }
                             ForEach(rows) { row in
                                 switch row {
                                 case .header(let title):
@@ -294,8 +306,6 @@ private struct AppRow: View {
     @Environment(HotKeyManager.self) private var hotKeys
     /// Observed for the same reason: an alias edit re-renders the row's badge at once.
     @Environment(AliasStore.self) private var aliases
-    /// Observed here rather than up in the list, so a ⌘ press re-renders rows and not the palette.
-    @Environment(PaletteState.self) private var palette
     @State private var hovered = false
 
     /// Selection wins over hover when a row is both; otherwise hover shows its fainter layer.
@@ -359,17 +369,14 @@ private struct AppRow: View {
                 ExtensionRefreshIndicator(state: refresh)
                     .font(metrics.typography.rowTrailing)
             }
-            if let slot, palette.commandHeld {
-                HStack(spacing: metrics.spacing.xxs) {
-                    KeyCapChip(text: "⌘", style: .outline)
-                    KeyCapChip(text: String(slot), style: .outline)
+            SlotChordReveal(slot: slot) {
+                if app.kind == .meeting {
+                    MeetingEntryContent(entryID: app.id) { MeetingTiming(meeting: $0, now: $1) }
+                } else {
+                    Text(app.kindLabel)
+                        .font(metrics.typography.rowTrailing)
+                        .foregroundStyle(.secondary)
                 }
-            } else if app.kind == .meeting {
-                MeetingEntryContent(entryID: app.id) { MeetingTiming(meeting: $0, now: $1) }
-            } else {
-                Text(app.kindLabel)
-                    .font(metrics.typography.rowTrailing)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, metrics.spacing.md)

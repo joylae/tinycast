@@ -10,12 +10,10 @@ import { transformSync } from "esbuild";
 import { runModuleFixtures } from "./modules-fixtures.mjs";
 import { runOAuthFixtures } from "./oauth-fixtures.mjs";
 
-let passes = 0;
 let failures = 0;
 
 function check(label, condition, extra = "") {
   if (condition) {
-    passes++;
     console.log(`  ✓ ${label}`);
   } else {
     failures++;
@@ -327,6 +325,7 @@ const querystringCases = [
   { text: "C++ and A+B" },
   { "source text": "中文\n100% & #?='!()~" },
   { text: ["hello world", "C++", "中文"] },
+  { empty: null, flag: true, number: 42, nested: {}, missing: [] },
 ];
 
 const querystringSource = `

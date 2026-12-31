@@ -202,7 +202,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         appearance: ExtensionAppearance?
     ) -> EntryIcon {
         if let appearance {
-            return .tintedSymbol(name: appearance.symbol, tint: appearance.tint.symbolTint)
+            return .tile(symbol: appearance.symbol, tint: SettingsTab.extensions.tint)
         }
         guard let path = commandIconPath(command, in: owner) ?? owner.iconPath else {
             return .symbol("puzzlepiece.extension")
@@ -221,17 +221,6 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     func install(from source: URL) async throws {
         untrack(try ExtensionCatalog.install(from: source).manifest.name)
         await refresh()
-    }
-
-    /// Scanned off-main: it reads a manifest per directory, and a full Raycast install is dozens.
-    func raycastImportCandidates() async -> [RaycastImportCandidate] {
-        let candidates = await Task.detached(priority: .userInitiated) {
-            ExtensionCatalog.importableFromRaycast()
-        }.value
-        let have = Set(installed.map(\.manifest.name))
-        return candidates.map {
-            RaycastImportCandidate(installed: $0, isInstalled: have.contains($0.manifest.name))
-        }
     }
 
     func install(
@@ -318,6 +307,19 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         return failed
     }
 
+    /// Store installs: the ones another Mac can fetch again by handle and name.
+    var storeInstalled: [InstalledExtension] {
+        let tracked = storeVersions.tracked
+        return installed.filter { tracked.contains($0.manifest.name) }
+    }
+
+    func installFromStore(handle: String, name: String) async throws {
+        guard let listing = try await ExtensionStoreClient().lookup(handle: handle, name: name) else {
+            throw ExtensionStoreError.notAnExtension
+        }
+        try await install(listing, onProgress: { _ in })
+    }
+
     /// Replaces only the extension's directory, so its preferences and storage carry over.
     private func installFromStore(
         _ listing: ExtensionListing,
@@ -341,17 +343,12 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         if backgroundRef?.extensionName == installedExtension.manifest.name {
             await abortBackgroundRun()
         }
-        let entryIDs = installedExtension.manifest.commands.map {
-            ExtensionCommandRef(
-                extensionName: installedExtension.manifest.name, commandName: $0.name
-            ).entryID
-        }
         try? ExtensionCatalog.uninstall(installedExtension)
         storage.removeAll(extension: installedExtension.manifest.name)
         commandMetadata.removeAll(extension: installedExtension.manifest.name)
         untrack(installedExtension.manifest.name)
         appearances.set(nil, for: installedExtension.manifest.name)
-        onDidUninstall?(entryIDs)
+        onDidUninstall?(installedExtension.commandEntryIDs)
         await refresh()
     }
 
@@ -377,14 +374,6 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             })
         else { return nil }
         return (owner, command)
-    }
-
-    func run(_ entry: AppEntry, arguments: [String: String] = [:]) async {
-        guard let (owner, command) = resolve(entry) else {
-            state = .failed(ExtensionLaunchError.unknownCommand(entry.id).localizedDescription)
-            return
-        }
-        await run(owner, command: command, arguments: arguments)
     }
 
     func run(
@@ -520,12 +509,6 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         if !enabled { commandMetadata.clearBackgroundError(extension: name, command: command) }
         publishLauncherEntries()
         restartBackgroundLoop()
-    }
-
-    func menuBarIsEnabled(_ reference: ExtensionCommandRef) -> Bool {
-        commandMetadata.metadata(
-            extension: reference.extensionName, command: reference.commandName
-        ).menuBarEnabled
     }
 
     /// Switching one on runs it: the item it draws is whatever that run renders.
@@ -886,8 +869,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     var activeLaunchType: ExtensionLaunchType {
         backgroundSessionID != nil ? .background : .userInitiated
     }
-    var pasteTarget: NSRunningApplication? { coordinator?.pasteTarget }
+    var targetApp: NSRunningApplication? { coordinator?.targetApp }
     var applicationURLs: [URL] { coordinator?.applicationURLs ?? [] }
+
+    func dismissForPaste() -> InjectionTarget? { coordinator?.dismissForPaste() }
 
     func closeMainWindow(clearRootSearch: Bool) {
         coordinator?.closeMainWindow()

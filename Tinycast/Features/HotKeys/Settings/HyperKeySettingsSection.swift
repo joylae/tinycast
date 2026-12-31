@@ -1,27 +1,14 @@
 import SwiftUI
 
 struct HyperKeySettingsSection: View {
-    @Environment(AppCore.self) private var core
+    @Environment(MainAppLink.self) private var mainApp
     @Environment(AppSettings.self) private var settings
-    @State private var diagnostics: HyperKeyDiagnostics?
-    @State private var takeover: HyperKeyDiagnostics.Takeover?
+    @State private var showsDiagnostics = false
 
-    private var manager: HyperKeyManager { core.hyperKey }
+    /// The main app runs the key, so it alone can say how it is doing.
+    private var hyperKey: MainAppStatus.HyperKey { mainApp.status.hyperKey }
 
     private var hyperGlyphs: String { settings.hyperKeyIncludesShift ? "⌃⌥⇧⌘" : "⌃⌥⌘" }
-
-    /// Only a choice made here resets Quick Press: settings.json may set both keys at once.
-    private var hyperKeySelection: Binding<HyperKeyPhysicalKey> {
-        Binding(
-            get: { settings.hyperKey },
-            set: { key in
-                guard key != settings.hyperKey else { return }
-                settings.hyperKey = key
-                // A Quick Press choice is meaningless for a different key.
-                settings.hyperKeyQuickPress = .none
-                if key != .none { Permissions.ensureAccessibility() }
-            })
-    }
 
     private var hyperSubtitle: String {
         guard settings.hyperKey != .none else {
@@ -34,21 +21,18 @@ struct HyperKeySettingsSection: View {
     var body: some View {
         @Bindable var settings = settings
         Section {
-            Picker(selection: hyperKeySelection) {
-                ForEach(HyperKeyPhysicalKey.allCases) { key in
-                    Text(key.title).tag(key)
-                }
-            } label: {
+            HyperKeyPicker {
                 SettingsRowTitle(.generalHyperKey, "Hyper Key")
                 Text(hyperSubtitle)
             }
 
             if settings.hyperKey != .none {
                 HyperKeyStatusRow(
-                    status: manager.status, takeover: takeover, isShowingDiagnostics: diagnostics != nil
+                    status: hyperKey.status, takeover: hyperKey.takeover,
+                    isShowingDiagnostics: showsDiagnostics
                 ) {
-                    diagnostics = diagnostics == nil ? manager.diagnostics() : nil
-                    takeover = manager.takeover()
+                    showsDiagnostics.toggle()
+                    mainApp.send(.inspectHyperKey(diagnostics: showsDiagnostics))
                 }
             }
 
@@ -85,24 +69,14 @@ struct HyperKeySettingsSection: View {
         } header: {
             SettingsSectionHeader(.generalHyperKey)
         }
-        .onAppear { takeover = manager.takeover() }
-        .onChange(of: manager.status) {
-            takeover = manager.takeover()
-            if diagnostics != nil { diagnostics = manager.diagnostics() }
-        }
+        .onAppear { mainApp.send(.inspectHyperKey(diagnostics: showsDiagnostics)) }
+        .onChange(of: hyperKey.status) { mainApp.send(.inspectHyperKey(diagnostics: showsDiagnostics)) }
 
-        if let diagnostics, settings.hyperKey != .none {
+        if showsDiagnostics, let diagnostics = hyperKey.diagnostics, settings.hyperKey != .none {
             HyperKeyDiagnosticsSection(
                 diagnostics: diagnostics,
-                refresh: {
-                    self.diagnostics = manager.diagnostics()
-                    takeover = self.diagnostics?.takeover
-                },
-                restart: {
-                    manager.restart()
-                    self.diagnostics = manager.diagnostics()
-                    takeover = self.diagnostics?.takeover
-                })
+                refresh: { mainApp.send(.inspectHyperKey(diagnostics: true)) },
+                restart: { mainApp.send(.restartHyperKey) })
         }
     }
 
@@ -131,7 +105,7 @@ struct HyperKeySettingsSection: View {
             switch status {
             case .off: return String(localized: "Off")
             case .active: return String(localized: "Active")
-            case .needsAccessibility: return String(localized: "Needs Accessibility")
+            case .needsAccessibility: return Permissions.appControlRequired
             case .blocked: return String(localized: "Blocked")
             case .remapUnavailable: return String(localized: "Unavailable")
             case .paused: return String(localized: "Paused")
@@ -143,7 +117,8 @@ struct HyperKeySettingsSection: View {
             switch status {
             case .blocked(let appName):
                 return String(localized: "\(appName) runs its own Hyper Key. Quit it to use this one.")
-            case .remapUnavailable: return String(localized: "macOS refused to remap the keyboard.")
+            case .remapUnavailable:
+                return String(localized: "Tinycast couldn’t confirm the Caps Lock mapping.")
             case .paused:
                 return String(
                     localized: "The key works normally during sleep, screen lock or user switching.")
@@ -168,6 +143,34 @@ struct HyperKeySettingsSection: View {
                     String(localized: "Probably \(takeover.likelyApps.formatted(.list(type: .or)))."))
             }
             return sentences.joined(separator: " ")
+        }
+    }
+}
+
+struct HyperKeyPicker<Label: View>: View {
+    @ViewBuilder let label: Label
+    @Environment(AppSettings.self) private var settings
+
+    /// Only a choice made here resets Quick Press: settings.json may set both keys at once.
+    private var hyperKeySelection: Binding<HyperKeyPhysicalKey> {
+        Binding(
+            get: { settings.hyperKey },
+            set: { key in
+                guard key != settings.hyperKey else { return }
+                settings.hyperKey = key
+                // A Quick Press choice is meaningless for a different key.
+                settings.hyperKeyQuickPress = .none
+                if key != .none { Permissions.ensureAccessibility() }
+            })
+    }
+
+    var body: some View {
+        Picker(selection: hyperKeySelection) {
+            ForEach(HyperKeyPhysicalKey.allCases) { key in
+                Text(key.title).tag(key)
+            }
+        } label: {
+            label
         }
     }
 }

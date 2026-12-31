@@ -135,32 +135,36 @@ struct SnippetRepository: Sendable {
     func load() throws(RepositoryError) -> Snapshot {
         try directoryLock.withLock { () throws(RepositoryError) -> Snapshot in
             try mappedError(at: snippetsDirectory) {
-                try ensureSnippetsDirectory()
-                let files = try markdownFiles(in: snippetsDirectory)
-                var records: [StoredSnippet] = []
-                var issues: [Issue] = []
-
-                for fileURL in files {
-                    do {
-                        let content = try String(contentsOf: fileURL, encoding: .utf8)
-                        let snippet = try SnippetMarkdownSerializer.parse(
-                            content: content,
-                            fileURL: fileURL)
-                        records.append(
-                            StoredSnippet(
-                                fileURL: fileURL,
-                                snippet: snippet,
-                                sourceRevision: SnippetSourceRevision(content: content)))
-                    } catch {
-                        issues.append(Issue(fileURL: fileURL, message: error.localizedDescription))
-                    }
-                }
-
-                records.sort(by: recordOrder)
-                issues.sort { $0.fileURL.path < $1.fileURL.path }
-                return Snapshot(records: records, issues: issues)
+                try loadUnlocked()
             }
         }
+    }
+
+    private func loadUnlocked() throws -> Snapshot {
+        try ensureSnippetsDirectory()
+        let files = try markdownFiles(in: snippetsDirectory)
+        var records: [StoredSnippet] = []
+        var issues: [Issue] = []
+
+        for fileURL in files {
+            do {
+                let content = try String(contentsOf: fileURL, encoding: .utf8)
+                let snippet = try SnippetMarkdownSerializer.parse(
+                    content: content,
+                    fileURL: fileURL)
+                records.append(
+                    StoredSnippet(
+                        fileURL: fileURL,
+                        snippet: snippet,
+                        sourceRevision: SnippetSourceRevision(content: content)))
+            } catch {
+                issues.append(Issue(fileURL: fileURL, message: error.localizedDescription))
+            }
+        }
+
+        records.sort(by: recordOrder)
+        issues.sort { $0.fileURL.path < $1.fileURL.path }
+        return Snapshot(records: records, issues: issues)
     }
 
     func create(_ snippet: Snippet) throws(RepositoryError) -> StoredSnippet {
@@ -172,13 +176,26 @@ struct SnippetRepository: Sendable {
         }
     }
 
-    func create(_ snippets: [Snippet]) throws(RepositoryError) -> [StoredSnippet] {
+    private struct ImportKey: Hashable {
+        let name: String
+        let text: String
+        let keyword: String?
+
+        init(_ snippet: Snippet) {
+            name = snippet.name
+            text = snippet.text
+            keyword = snippet.keyword
+        }
+    }
+
+    func importSnippets(_ snippets: [Snippet]) throws(RepositoryError) -> [StoredSnippet] {
         try directoryLock.withLock { () throws(RepositoryError) -> [StoredSnippet] in
             try mappedError(at: snippetsDirectory) {
-                try ensureSnippetsDirectory()
+                // A disabled store has no snapshot, and another import may already hold this lock.
+                var seen = Set(try loadUnlocked().records.map { ImportKey($0.snippet) })
                 var created: [StoredSnippet] = []
                 do {
-                    for snippet in snippets {
+                    for snippet in snippets where seen.insert(ImportKey(snippet)).inserted {
                         created.append(try createUnlocked(snippet))
                     }
                     return created
@@ -239,6 +256,75 @@ struct SnippetRepository: Sendable {
                             actual: actualRevision)
                     }
                     try FileManager.default.removeItem(at: mutationURL)
+                }
+            }
+        }
+    }
+
+    // MARK: - Sync
+
+    /// Each snippet file's bytes by file name, which is a snippet's identity across Macs.
+    func files() throws(RepositoryError) -> [String: Data] {
+        try directoryLock.withLock { () throws(RepositoryError) -> [String: Data] in
+            try mappedError(at: snippetsDirectory) {
+                var files: [String: Data] = [:]
+                for fileURL in try markdownFiles(in: snippetsDirectory) {
+                    files[fileURL.lastPathComponent] = try Data(contentsOf: fileURL)
+                }
+                return files
+            }
+        }
+    }
+
+    func write(fileName: String, contents: Data) throws(RepositoryError) {
+        try directoryLock.withLock { () throws(RepositoryError) in
+            let fileURL = snippetsDirectory.appendingPathComponent(fileName)
+            try mappedError(at: fileURL) {
+                try ensureSnippetsDirectory()
+                let fileURL = try validatedFileURL(fileURL)
+                try coordinatedMutation(at: fileURL, options: .forReplacing) { coordinatedURL in
+                    try contents.write(to: try validatedFileURL(coordinatedURL), options: .atomic)
+                }
+            }
+        }
+    }
+
+    func apply(writing files: [String: Data], trashing names: Set<String>) throws(RepositoryError) {
+        for (name, contents) in files { try write(fileName: name, contents: contents) }
+        for name in names { try trash(fileName: name) }
+    }
+
+    /// Deleted on another Mac, so it goes to the Trash here rather than vanishing.
+    func trash(fileName: String) throws(RepositoryError) {
+        try directoryLock.withLock { () throws(RepositoryError) in
+            let fileURL = snippetsDirectory.appendingPathComponent(fileName)
+            try mappedError(at: fileURL) {
+                let fileURL = try validatedFileURL(fileURL)
+                guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+                try coordinatedMutation(at: fileURL, options: .forDeleting) { coordinatedURL in
+                    try FileManager.default.trashItem(
+                        at: try validatedFileURL(coordinatedURL), resultingItemURL: nil)
+                }
+            }
+        }
+    }
+
+    /// Moves a file to the next free name beside it, so a different one can take its name.
+    func setAside(fileName: String) throws(RepositoryError) {
+        try directoryLock.withLock { () throws(RepositoryError) in
+            let fileURL = snippetsDirectory.appendingPathComponent(fileName)
+            try mappedError(at: fileURL) {
+                let fileURL = try validatedFileURL(fileURL)
+                let base = fileURL.deletingPathExtension().lastPathComponent
+                var suffix = 2
+                var destination = snippetsDirectory.appendingPathComponent("\(base)-\(suffix).md")
+                while FileManager.default.fileExists(atPath: destination.path) {
+                    suffix += 1
+                    destination = snippetsDirectory.appendingPathComponent("\(base)-\(suffix).md")
+                }
+                try coordinatedMutation(at: fileURL, options: .forMoving) { coordinatedURL in
+                    try FileManager.default.moveItem(
+                        at: try validatedFileURL(coordinatedURL), to: destination)
                 }
             }
         }

@@ -135,8 +135,8 @@ struct CustomQuickActionEditorPanel: View {
                     }
                 }
             Text("These are the complete system instructions sent to the model.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

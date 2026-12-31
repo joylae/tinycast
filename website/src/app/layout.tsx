@@ -1,10 +1,10 @@
 import "../index.css";
 
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import { Providers } from "../components/providers";
-import { pageTitle, site, summary } from "../data/site";
+import { ogImage, pageTitle, site, summary } from "../data/site";
 
 // next/font self-hosts these at build time and generates a metric-matched
 // fallback for each, so there is no third-party request and no layout shift.
@@ -23,14 +23,6 @@ const sfRounded = localFont({
   variable: "--font-sf-rounded",
   display: "swap",
 });
-// One display face, for the ethos pull quote and nothing else. Both styles are
-// loaded because the quote sets its last sentence in italic.
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: "400",
-  style: ["normal", "italic"],
-  variable: "--font-instrument-serif",
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
@@ -48,20 +40,13 @@ export const metadata: Metadata = {
     locale: "en_US",
     title: pageTitle,
     description: summary,
-    images: [
-      {
-        url: "/og.png",
-        width: 1200,
-        height: 630,
-        alt: "The Tinycast command palette open over a macOS desktop, showing fuzzy app search.",
-      },
-    ],
+    images: [ogImage],
   },
   twitter: {
     card: "summary_large_image",
     title: pageTitle,
     description: summary,
-    images: ["/og.png"],
+    images: [ogImage.url],
   },
   robots: { index: true, follow: true },
   icons: { icon: "/favicon.svg" },
@@ -76,7 +61,7 @@ const structuredData = {
   name: site.name,
   description: summary,
   url: site.url,
-  image: `${site.url}/og.png`,
+  image: `${site.url}${ogImage.url}`,
   applicationCategory: "UtilitiesApplication",
   operatingSystem: site.platform,
   license: "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -96,7 +81,7 @@ export default function RootLayout({
     // against the incoming page and you land part-way down the new one.
     <html
       lang="en"
-      className={`dark ${geist.variable} ${geistMono.variable} ${sfRounded.variable} ${instrumentSerif.variable}`}
+      className={`dark ${geist.variable} ${geistMono.variable} ${sfRounded.variable}`}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
@@ -104,7 +89,6 @@ export default function RootLayout({
         <meta name="color-scheme" content="dark" />
         <script
           type="application/ld+json"
-          // eslint-disable-next-line react/no-danger
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
         />
       </head>

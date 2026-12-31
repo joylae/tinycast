@@ -3,8 +3,7 @@ import SwiftUI
 @MainActor
 enum AIModelMenu {
     static func models(
-        coordinator: AIChatCoordinator, chat: AIChatState,
-        onSelect: ((AIModelOption) -> Void)? = nil
+        coordinator: AIChatCoordinator, chat: AIChatState, afterSelection: (() -> Void)? = nil
     ) -> PopoverMenuContent {
         let groups = coordinator.modelGroups
         let loading = coordinator.isModelCatalogLoading
@@ -14,11 +13,8 @@ enum AIModelMenu {
                     title: option.title, icon: option.menuIcon,
                     sectionTitle: index == 0 ? group.title : nil
                 ) {
-                    if let onSelect {
-                        onSelect(option)
-                    } else {
-                        coordinator.selectModel(option, in: chat)
-                    }
+                    coordinator.selectModel(option, in: chat)
+                    afterSelection?()
                 }
             }
         }
@@ -40,10 +36,7 @@ enum AIModelMenu {
         return PopoverMenuContent(items: items)
     }
 
-    static func reasoning(
-        coordinator: AIChatCoordinator, chat: AIChatState,
-        onSelect: ((ChatGPTSubscription.Effort) -> Void)? = nil
-    ) -> PopoverMenuContent {
+    static func reasoning(coordinator: AIChatCoordinator, chat: AIChatState) -> PopoverMenuContent {
         let selected = coordinator.model(for: chat)?.effort
         return PopoverMenuContent(
             items: coordinator.reasoningEfforts(for: chat).map { effort in
@@ -51,11 +44,7 @@ enum AIModelMenu {
                     title: effort.title, icon: .blank,
                     detail: effort.id == selected ? "✓" : nil
                 ) {
-                    if let onSelect {
-                        onSelect(effort)
-                    } else {
-                        coordinator.selectReasoningEffort(effort, in: chat)
-                    }
+                    coordinator.selectReasoningEffort(effort, in: chat)
                 }
             })
     }

@@ -3,8 +3,8 @@ import Foundation
 @MainActor
 @Observable
 final class FavoritesStore {
+    private static let defaultsKey = "favoriteApps"
     private let defaults: UserDefaults
-    private let key = "favoriteApps"
 
     private(set) var keys: [String]
     /// AppIndex includes this in its result key, invalidating a list when the pinning changes.
@@ -31,12 +31,16 @@ final class FavoritesStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        keys = defaults.stringArray(forKey: key) ?? []
+        keys = defaults.stringArray(forKey: Self.defaultsKey) ?? []
     }
 
-    func key(for app: AppEntry) -> String { app.preferenceKey }
-
-    func isFavorite(_ app: AppEntry) -> Bool { keys.contains(key(for: app)) }
+    /// Adopts what another process stored, without writing it back.
+    func reload() {
+        let stored = defaults.stringArray(forKey: Self.defaultsKey) ?? []
+        guard stored != keys else { return }
+        keys = stored
+        revision &+= 1
+    }
 
     func isFavorite(_ file: FileSearchResult) -> Bool { keys.contains(file.favoriteKey) }
 
@@ -65,7 +69,7 @@ final class FavoritesStore {
     }
 
     func toggle(_ app: AppEntry) {
-        toggle(key: key(for: app))
+        toggle(key: app.preferenceKey)
     }
 
     func toggle(_ file: FileSearchResult) {
@@ -92,17 +96,17 @@ final class FavoritesStore {
 
     private func commit() {
         revision &+= 1
-        defaults.set(keys, forKey: key)
+        defaults.set(keys, forKey: Self.defaultsKey)
     }
 
     /// Split `apps` into favorites (in stored order) and the rest (order preserved).
     func ordered(_ apps: [AppEntry]) -> (favorites: [AppEntry], rest: [AppEntry]) {
         guard !keys.isEmpty else { return ([], apps) }
         let byKey = Dictionary(
-            apps.map { (key(for: $0), $0) }, uniquingKeysWith: { first, _ in first })
+            apps.map { ($0.preferenceKey, $0) }, uniquingKeysWith: { first, _ in first })
         let favorites = keys.compactMap { byKey[$0] }
         let favoriteKeys = Set(keys)
-        let rest = apps.filter { !favoriteKeys.contains(key(for: $0)) }
+        let rest = apps.filter { !favoriteKeys.contains($0.preferenceKey) }
         return (favorites, rest)
     }
 }

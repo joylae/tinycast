@@ -3,6 +3,7 @@ import SwiftUI
 struct WindowManagementSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(AppCore.self) private var core
+    @Environment(MainAppLink.self) private var mainApp
     @State private var editor: WindowLayoutEditRequest?
     @State private var pendingDeletion: WindowLayout?
     @State private var customSizeEdit: CustomWindowSizeEditRequest?
@@ -14,7 +15,8 @@ struct WindowManagementSettingsView: View {
             FeatureSwitchSection(
                 anchor: .windowManagementWindowManagement,
                 enableTitle: "Enable window management",
-                enableSubtitle: "Moves the last window you used. Needs Accessibility.",
+                enableSubtitle:
+                    "Moves the last window you used. Requires “\(Permissions.appControlName)”.",
                 isEnabled: $settings.windowManagementEnabled,
                 showsInLauncher: $settings.windowManagementShowInLauncher,
                 showsIcon: true,
@@ -53,7 +55,7 @@ struct WindowManagementSettingsView: View {
                 title: Text("Delete \u{201C}\(layout.name)\u{201D}?"),
                 message: Text("Its global shortcut and launcher references go with it."),
                 primaryButton: .destructive(Text("Delete")) {
-                    core.windowLayoutCoordinator.deleteWindowLayout(id: layout.id)
+                    mainApp.send(.deleteWindowLayout(layout.id))
                 },
                 secondaryButton: .cancel())
         }
@@ -149,7 +151,7 @@ private struct WindowCommandSettingsRow: View {
         let entry = AppEntry(command)
         let isVisible = visibility.isItemVisible(entry)
         SettingsRow(title: command.name) {
-            Image(systemName: command.sfSymbol)
+            SettingsSymbolTile(symbol: command.sfSymbol, tint: SettingsTab.windowManagement.tint)
         } trailing: {
             // The ranker never sees a hidden entry, so typing here would match nothing.
             AliasField(entry: entry)
@@ -157,13 +159,7 @@ private struct WindowCommandSettingsRow: View {
 
             ShortcutRecorder(action: .windowCommand(id: command.id))
 
-            Toggle(
-                "", isOn: Binding(get: { isVisible }, set: { visibility.setItemVisible($0, for: entry) })
-            )
-            .labelsHidden()
-            .toggleStyle(.checkbox)
-            .launcherVisibilityHelp()
-            .accessibilityLabel("Show \(command.name) in launcher")
+            LauncherVisibilityToggle(entry: entry)
         }
     }
 }

@@ -7,8 +7,9 @@ final class DialogController: NSObject, NSWindowDelegate {
     private let settings: AppSettings
     private let onPresentationChanged: (Bool) -> Void
     private var panel: DialogPanel?
-    private var continuation: CheckedContinuation<Int, Never>?
+    private var accessory: DialogAccessory?
     private var presentationID: UUID?
+    private var continuation: CheckedContinuation<Int, Never>?
 
     init(settings: AppSettings, onPresentationChanged: @escaping (Bool) -> Void) {
         self.settings = settings
@@ -84,8 +85,7 @@ final class DialogController: NSObject, NSWindowDelegate {
     ) async -> [String: String]? {
         let state = SnippetArgumentsState(arguments: arguments)
         let request = DialogRequest(
-            title: snippetName, message: String(localized: "Fill in the template fields."),
-            symbol: "curlybraces", tone: .neutral,
+            title: snippetName, message: nil, symbol: "curlybraces", tone: .neutral,
             actions: [
                 DialogAction(title: String(localized: "Expand")),
                 DialogAction(title: String(localized: "Cancel"), role: .cancel)
@@ -108,59 +108,68 @@ final class DialogController: NSObject, NSWindowDelegate {
         return state.text
     }
 
-    private func present(_ request: DialogRequest) async -> Int {
+    func present(_ request: DialogRequest) async -> Int {
         guard !Task.isCancelled, continuation == nil else { return request.cancelIndex }
         let id = UUID()
         let cancelIndex = request.cancelIndex
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                guard !Task.isCancelled else {
-                    continuation.resume(returning: request.cancelIndex)
-                    return
-                }
-                presentationID = id
-                self.continuation = continuation
-                onPresentationChanged(true)
-                let width =
-                    switch request.accessory {
-                    case nil, .volume: metrics.size.dialogCompactWidth
-                    case .snippetArguments, .clipboardText: metrics.size.dialogWidth
-                    }
-                let content = hostingView(
-                    DialogView(
-                        request: request, width: width,
-                        onChoose: { [weak self] index in
-                            self?.finish(index)
-                        }),
-                    width: width, minHeight: 0)
-                let panel = DialogPanel(content: content, cornerRadius: metrics.radius.panel)
-                panel.handlesArrowKeys = request.accessory?.claimsArrowKeys ?? false
-                panel.acceptsLineBreaks = request.accessory?.acceptsLineBreaks ?? false
-                panel.delegate = self
-                panel.onKey = { [weak self] key in
-                    guard let self else { return }
-                    switch key {
-                    case .cancel:
-                        finish(request.cancelIndex)
-                    case .confirm:
-                        finish(request.defaultIndex)
-                    case .increment, .decrement:
-                        // Keying the slider lands on the same values Volume Up/Down produce.
-                        guard case .volume(let volume) = request.accessory else { return }
-                        volume.level = VolumeLevel.stepped(volume.level, up: key == .increment)
-                    }
-                }
-                self.panel = panel
-                place(panel)
-                // Non-activating like the palette: key focus without pulling the user out.
-                panel.makeKeyAndOrderFront(nil)
-                panel.orderFrontRegardless()
-            }
+            await show(request, id: id)
         } onCancel: {
             Task { @MainActor [weak self] in
                 guard self?.presentationID == id else { return }
                 self?.finish(cancelIndex)
             }
+        }
+    }
+
+    private func show(_ request: DialogRequest, id: UUID) async -> Int {
+        guard !Task.isCancelled else { return request.cancelIndex }
+        return await withCheckedContinuation { continuation in
+            presentationID = id
+            self.continuation = continuation
+            onPresentationChanged(true)
+            let width =
+                switch request.accessory {
+                case .raycastBackup: RaycastBackupNotice.width(metrics: metrics)
+                case nil, .volume: metrics.size.dialogCompactWidth
+                case .snippetArguments(let arguments) where arguments.asksOnlyForChoices:
+                    metrics.size.dialogCompactWidth
+                case .snippetArguments, .clipboardText: metrics.size.dialogWidth
+                }
+            let content = hostingView(
+                DialogView(
+                    request: request, width: width,
+                    onChoose: { [weak self] index in
+                        self?.finish(index)
+                    }),
+                width: width, minHeight: 0)
+            let panel = DialogPanel(content: content, cornerRadius: metrics.radius.panel)
+            panel.handlesArrowKeys = request.accessory?.claimsArrowKeys ?? false
+            panel.acceptsLineBreaks = request.accessory?.acceptsLineBreaks ?? false
+            panel.handlesTabKey = request.accessory?.claimsTabKey ?? false
+            panel.delegate = self
+            panel.onKey = { [weak self] key in
+                guard let self else { return }
+                switch key {
+                case .cancel:
+                    finish(request.cancelIndex)
+                case .confirm:
+                    finish(request.defaultIndex)
+                case .increment, .decrement:
+                    // Keying the slider lands on the same values Volume Up/Down produce.
+                    guard case .volume(let volume) = request.accessory else { return }
+                    volume.level = VolumeLevel.stepped(volume.level, up: key == .increment)
+                case .tab, .backtab:
+                    guard case .snippetArguments(let arguments) = request.accessory else { return }
+                    arguments.moveFocus(backwards: key == .backtab)
+                }
+            }
+            self.panel = panel
+            accessory = request.accessory
+            place(panel)
+            // Non-activating like the palette: key focus without pulling the user out.
+            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
         }
     }
 
@@ -171,6 +180,7 @@ final class DialogController: NSObject, NSWindowDelegate {
         onPresentationChanged(false)
         let closing = panel
         panel = nil
+        accessory = nil
         closing?.delegate = nil
         closing?.onKey = nil
         continuation.resume(returning: index)
@@ -205,7 +215,14 @@ final class DialogController: NSObject, NSWindowDelegate {
     /// After AppKit's own first-responder pick, which a view's focus request can't outlast.
     func windowDidBecomeKey(_ notification: Notification) {
         guard let panel, notification.object as? NSWindow === panel else { return }
-        panel.focusFirstTextField()
+        // A text field must be made first responder by AppKit; SwiftUI's request for one is lost.
+        if case .snippetArguments(let arguments) = accessory,
+            arguments.arguments.first?.options.isEmpty == false
+        {
+            arguments.focusFirstArgument()
+        } else {
+            panel.focusFirstTextField()
+        }
     }
 
     /// Click-away resolves as a dismissal rather than leaving an orphaned dialog behind.

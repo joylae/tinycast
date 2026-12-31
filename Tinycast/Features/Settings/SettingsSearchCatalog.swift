@@ -106,9 +106,10 @@ enum SettingsSearchCatalog {
     // Pane order, then section order within a pane, so this reads as a table of contents.
 
     static let entries: [SettingsSearchEntry] =
-        general + applications + systemSettings + systemActions + commands + quicklinks
-        + appleShortcuts + fallbacks + clipboard + snippets + fileSearch + windowManagement
-        + navigation + notes + calendar + emoji + ai + quickActions + dictation + extensions + permissions
+        general + iCloudSync + applications + systemSettings + systemActions + commands + quicklinks
+        + appleShortcuts + fallbacks + widgets + clipboard + permissions + snippets + fileSearch
+        + windowManagement
+        + navigation + notes + calendar + emoji + ai + quickActions + dictation + extensions
         + backup + about
 
     private static let general: [SettingsSearchEntry] = [
@@ -138,8 +139,14 @@ enum SettingsSearchCatalog {
             .generalGeneral, "Auto-switch input source",
             keywords: ["keyboard", "layout", "language", "abc"]),
         .init(
+            .generalGeneral, "Welcome guide",
+            keywords: ["onboarding", "welcome", "setup", "first run", "intro", "tour"]),
+        .init(
             .generalAppearance, "Appearance",
             keywords: ["dark", "light", "mode", "theme"]),
+        .init(
+            .generalAppearance, "Icon style",
+            keywords: ["icons", "colorful", "clear", "tinted", "dark", "widget", "theme"]),
         .init(
             .generalAppearance, "Show animations",
             keywords: ["motion", "transitions", "reduce motion", "effects", "instant"]),
@@ -274,6 +281,15 @@ enum SettingsSearchCatalog {
             keywords: ["alias", "hotkey", "hide"])
     ]
 
+    private static let widgets: [SettingsSearchEntry] = [
+        .init(
+            pane: .widgets,
+            keywords: [
+                "weather", "clocks", "agenda", "memory", "network", "cpu", "now playing",
+                "flight number", LauncherWidget.flightTracker.title, "flight tracker"
+            ])
+    ]
+
     private static let fallbacks: [SettingsSearchEntry] = [
         .init(
             pane: .fallbacks,
@@ -297,6 +313,10 @@ enum SettingsSearchCatalog {
         .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
         .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),
         .init(.aiChat, "Tool call rounds", keywords: ["mcp", "tools", "limit", "loop", "agent", "unlimited"]),
+        .init(
+            .aiUsage, "Show usage in menu bar",
+            keywords: ["limits", "rate limit", "quota", "claude", "chatgpt", "codex", "status item"]),
+        .init(.aiUsage, "Usage alerts", keywords: ["limits", "notify", "warning", "reset"]),
         .init(
             .aiConversations, "Opens to",
             keywords: ["new chat", "last", "summon", "resume", "window", "quick ai"]),
@@ -363,6 +383,8 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Insert while recording", keywords: ["live", "streaming", "chunk", "pause"])
     ]
 
+    private static let fullDiskAccessKeywords = ["privacy", "grant", "fda", "Доступ ко всему диску"]
+
     private static let fileSearch: [SettingsSearchEntry] = [
         .init(
             pane: .fileSearch,
@@ -371,8 +393,11 @@ enum SettingsSearchCatalog {
             .fileSearchFileSearch, "Enable File Search",
             keywords: ["index", "disk", "show in launcher", "root search"]),
         .init(
+            .fileSearchFileSearch, "Include file results in the launcher",
+            keywords: ["show", "search", "results", "launcher"]),
+        .init(
             group: .fileSearchFullDiskAccess, "Full Disk Access",
-            keywords: ["permission", "privacy", "grant", "fda"]),
+            keywords: ["permission"] + fullDiskAccessKeywords),
         .init(
             group: .fileSearchIndex, "File index",
             keywords: ["rebuild", "refresh", "reindex", "indexed files"]),
@@ -382,6 +407,9 @@ enum SettingsSearchCatalog {
         .init(
             group: .fileSearchSearchScopes, "Search Scopes",
             keywords: ["folders", "locations", "home", "whole disk", "add folder"]),
+        .init(
+            .fileSearchSearchScopes, "Include hidden files",
+            keywords: ["dotfiles", "dot folders", "invisible"]),
         .init(
             group: .fileSearchIgnorePatterns, "Ignore Patterns",
             keywords: ["exclude", "glob", "node_modules", "skip", "ignore folder"])
@@ -545,6 +573,9 @@ enum SettingsSearchCatalog {
             pane: .emoji,
             keywords: ["picker", "character", "unicode", "smiley"]),
         .init(
+            .emojiSearch, "Enable Emoji Search",
+            keywords: ["disable", "turn off", "picker", "symbols"]),
+        .init(
             group: .emojiCommands, "Emoji commands",
             keywords: ["shortcut", "hotkey", "launcher", "picker"]),
         .init(
@@ -646,17 +677,32 @@ enum SettingsSearchCatalog {
             pane: .permissions,
             keywords: ["privacy", "tcc", "access", "grant"]),
         .init(
-            .permissionsAccessibility, "Accessibility",
-            keywords: ["paste", "keystrokes", "privacy", "grant"]),
+            .permissionsAccessibility, PrivacySettings.current.appControl,
+            keywords: PrivacySettings.appControlNames.flatMap { [$0.key, $0.resolved()] }
+                + ["paste", "keystrokes", "privacy", "grant"]),
         .init(
             .permissionsFullDiskAccess, "Full Disk Access",
-            keywords: ["files", "folders", "uninstall", "leftovers", "privacy", "grant", "fda"]),
+            keywords: ["files", "folders", "uninstall", "leftovers"] + fullDiskAccessKeywords),
         .init(
             .permissionsCalendars, "Calendars",
             keywords: ["events", "privacy", "grant", "eventkit"]),
         .init(
             .permissionsMicrophone, "Microphone",
             keywords: ["dictation", "recording", "privacy", "grant"])
+    ]
+
+    private static let iCloudSync: [SettingsSearchEntry] = [
+        .init(pane: .iCloudSync, keywords: ["icloud", "sync", "cloud", "cloudkit", "other macs"]),
+        .init(.iCloudSyncSwitch, "Sync with iCloud", keywords: ["turn on", "enable", "sync"]),
+        .init(
+            group: .iCloudSyncContent, "Synced Content",
+            keywords: [
+                "notes", "snippets", "quicklinks", "chats", "extensions", "presets", "clipboard", "images"
+            ]),
+        .init(group: .iCloudSyncGeneral, "Synced Settings", keywords: ["appearance", "login", "menu bar"]),
+        .init(group: .iCloudSyncNotSynced, "Not Synced", keywords: ["copied files", "passwords", "excluded"]),
+        .init(group: .iCloudSyncMacs, "Synced Macs", keywords: ["devices", "remove", "rename", "computers"]),
+        .init(.iCloudSyncData, "Delete iCloud Data", keywords: ["reset", "erase", "remove", "cloud data"])
     ]
 
     private static let backup: [SettingsSearchEntry] = [
@@ -666,6 +712,9 @@ enum SettingsSearchCatalog {
         .init(
             .backupExport, "Export Backup",
             keywords: ["save", "tinycast file", "archive"]),
+        .init(
+            group: .backupNotIncluded, "Not Included",
+            keywords: ["excluded", "extensions", "chats", "passwords", "api keys"]),
         .init(
             .backupImport, "Backup File",
             keywords: ["restore", "choose", "tinycast file"]),

@@ -38,7 +38,7 @@ final class AIChatState {
     @ObservationIgnored var onReplyFinished: (@MainActor (AIChatState) -> Void)?
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private var lastFlush = ContinuousClock().now
-    @ObservationIgnored private var completedResult: String?
+    private(set) var lastCompletedResult: String?
 
     private static let flushInterval: Duration = .milliseconds(40)
 
@@ -136,6 +136,7 @@ final class AIChatState {
         replyGeneration += 1
         let generation = replyGeneration
         replyTask = Task { [weak self, provider] in
+            guard !Task.isCancelled, self?.replyGeneration == generation else { return }
             do {
                 for try await event in provider.stream(request) {
                     guard let self, !Task.isCancelled, self.replyGeneration == generation else {
@@ -216,7 +217,7 @@ final class AIChatState {
     private func clearSession() {
         if session.preset != nil { toolScope = ChatToolScope() }
         session = ChatSession()
-        completedResult = nil
+        lastCompletedResult = nil
         notice = nil
         clearStaging()
     }
@@ -229,7 +230,7 @@ final class AIChatState {
         let leavesPreset = session.preset != nil
         cancel()
         session = loaded
-        completedResult = nil
+        lastCompletedResult = Self.completedResult(in: loaded.messages)
         if let preset = loaded.preset {
             toolScope = preset.toolScope
         } else if leavesPreset {
@@ -259,12 +260,6 @@ final class AIChatState {
 
     var liveStatus: String? { isThinking ? String(localized: "Thinking…") : nil }
 
-    var lastCompletedResult: String? {
-        if let completedResult { return completedResult }
-        completedResult = Self.completedResult(in: session.messages)
-        return completedResult
-    }
-
     private static func completedResult(in messages: [ChatMessage]) -> String? {
         for message in messages.reversed()
         where message.role == .assistant && message.state == .complete && !message.text.isEmpty {
@@ -276,7 +271,7 @@ final class AIChatState {
 
     func primaryAction(draft: String) -> PrimaryAction {
         if isStreaming { return .stop }
-        return draft.isEmpty && lastCompletedResult != nil ? .paste : .send
+        return draft.isEmpty && pendingAttachments.isEmpty && lastCompletedResult != nil ? .paste : .send
     }
 
     private func receive(_ event: AIStreamEvent) {
@@ -313,17 +308,9 @@ final class AIChatState {
             message.searches = message.searches.map { Self.completed($0) }
             session.replaceLast(with: message)
         case .toolCall(let id, let origin, let title):
-            if clearsTextOnToolCall {
-                pendingText = ""
-                flushTask?.cancel()
-                flushTask = nil
-                if var message = session.messages.last, message.role == .assistant {
-                    message.text = ""
-                    session.replaceLast(with: message)
-                }
-            }
             flushPendingText()
             guard var message = session.messages.last, message.role == .assistant else { return }
+            if clearsTextOnToolCall { message.text = "" }
             isThinking = false
             message.toolUses.append(
                 ChatToolUse(
@@ -412,7 +399,7 @@ final class AIChatState {
         session.replaceLast(with: message)
         if state == .complete, !message.text.isEmpty {
             let result = ChatChoices.split(message.text).text
-            if !result.isEmpty { completedResult = result }
+            if !result.isEmpty { lastCompletedResult = result }
         }
         if persistsHistory { history.save(session) }
         isStreaming = false

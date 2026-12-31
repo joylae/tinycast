@@ -4,26 +4,65 @@ import SwiftUI
 // The few pieces more than one Settings pane or editor needs; everything else stays feature-owned.
 
 struct SettingsTabIcon: View {
-    let systemImage: String
-    let tint: Color
-    var size = Theme.Size.settingsSidebarGlyph + Theme.Spacing.xs * 2
-    @Environment(\.colorScheme) private var colorScheme
+    let tab: SettingsTab
+    var size = Theme.Size.settingsRowIcon
 
     var body: some View {
-        let scale = size / (Theme.Size.settingsSidebarGlyph + Theme.Spacing.xs * 2)
-        Image(systemName: SystemSymbolName.resolve(systemImage, isDark: colorScheme == .dark))
-            .resizable()
-            .scaledToFit()
-            .frame(
-                width: Theme.Size.settingsSidebarGlyph * scale,
-                height: Theme.Size.settingsSidebarGlyph * scale
-            )
-            .foregroundStyle(tint)
-            .padding(Theme.Spacing.xs * scale)
-            .background(
-                tint.opacity(0.1),
-                in: RoundedRectangle(
-                    cornerRadius: Theme.Radius.thumbnail * scale, style: .continuous))
+        IconTile(symbol: tab.systemImage, tint: tab.tint)
+            .frame(width: size, height: size)
+    }
+}
+
+struct SettingsSymbolTile: View {
+    enum Scale {
+        /// An app icon's body size, so it matches the app icons in other lists.
+        case row
+        /// A feature switch's size, for a row that leads with a title and a subtitle.
+        case feature
+    }
+
+    let symbol: String
+    let tint: IconTint
+    var scale = Scale.row
+
+    var body: some View {
+        Group {
+            switch scale {
+            case .row:
+                IconTile(symbol: symbol, tint: tint, extent: IconCache.appIconBody)
+                    .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
+            case .feature:
+                IconTile(symbol: symbol, tint: tint)
+                    .frame(
+                        width: SettingsListMetrics.featureIconSize,
+                        height: SettingsListMetrics.featureIconSize)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct SettingsInfoRow: View {
+    let title: String
+    let symbol: String
+    let tint: IconTint
+    let detail: String?
+
+    var body: some View {
+        LabeledContent {
+            if let detail {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.secondary)
+                    .help(detail)
+                    .accessibilityLabel(detail)
+            }
+        } label: {
+            Label {
+                Text(title)
+            } icon: {
+                SettingsSymbolTile(symbol: symbol, tint: tint)
+            }
+        }
     }
 }
 
@@ -34,9 +73,7 @@ struct SettingsFeatureToggleLabel: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.lg) {
-            SettingsTabIcon(
-                systemImage: anchor.tab.systemImage, tint: .accentColor,
-                size: Theme.Size.settingsRowIcon * 1.5)
+            SettingsTabIcon(tab: anchor.tab, size: SettingsListMetrics.featureIconSize)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 SettingsRowTitle(anchor, title)
                     .fontWeight(.semibold)
@@ -54,7 +91,6 @@ struct SettingsRow<Icon: View, Trailing: View>: View {
     var subtitle: String?
     var subtitleLineLimit = 1
     var alignment: VerticalAlignment = .center
-    var labelOpacity = 1.0
     /// Set when a search result points at this row, so its title can carry the pulse.
     var anchor: SettingsAnchor?
     @ViewBuilder var icon: Icon
@@ -62,7 +98,7 @@ struct SettingsRow<Icon: View, Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: alignment, spacing: Theme.Spacing.lg) {
-            icon.opacity(labelOpacity)
+            icon
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Group {
                     if let anchor {
@@ -82,7 +118,6 @@ struct SettingsRow<Icon: View, Trailing: View>: View {
                         .help(subtitle)
                 }
             }
-            .opacity(labelOpacity)
             Spacer(minLength: Theme.Spacing.lg)
             trailing
         }
@@ -90,18 +125,19 @@ struct SettingsRow<Icon: View, Trailing: View>: View {
 }
 
 enum SettingsListMetrics {
-    static let iconSize = Theme.Size.settingsRowIcon + Theme.Spacing.xs
+    static let iconSize = (Theme.Size.settingsRowIcon / IconCache.appIconBody).rounded()
+    static let featureIconSize = Theme.Size.settingsRowIcon * 1.5
 }
 
 extension SettingsRow where Icon == EmptyView {
     init(
         title: String, subtitle: String? = nil, subtitleLineLimit: Int = 1,
-        alignment: VerticalAlignment = .center, labelOpacity: Double = 1,
+        alignment: VerticalAlignment = .center,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.init(
             title: title, subtitle: subtitle, subtitleLineLimit: subtitleLineLimit,
-            alignment: alignment, labelOpacity: labelOpacity, icon: { EmptyView() },
+            alignment: alignment, icon: { EmptyView() },
             trailing: trailing)
     }
 
@@ -198,11 +234,6 @@ extension View {
     /// `controlsOnGlass: false` draws the glass behind, so a control keeps its accent colour.
     func settingsEditorPanelSurface(controlsOnGlass: Bool = true) -> some View {
         modifier(SettingsEditorPanelSurface(controlsOnGlass: controlsOnGlass))
-    }
-
-    /// The one place that says hiding a row from the launcher never unbinds its shortcut.
-    func launcherVisibilityHelp() -> some View {
-        help("Show in launcher. Its shortcut works either way.")
     }
 }
 
@@ -302,6 +333,7 @@ struct FeatureSwitchSection: View {
     var enableSubtitle: LocalizedStringResource?
     @Binding var isEnabled: Bool
     @Binding var showsInLauncher: Bool
+    var launcherTitle: SettingsRowTitle?
     var showsIcon = false
     var showsHeader = true
 
@@ -324,9 +356,10 @@ struct FeatureSwitchSection: View {
                     if let enableSubtitle { Text(enableSubtitle) }
                 }
             }
-            Toggle("Show in launcher", isOn: $showsInLauncher)
-                // The switch above stays live so the feature can always be turned back on.
-                .settingsEnabled(isEnabled)
+            Toggle(isOn: $showsInLauncher) {
+                if let launcherTitle { launcherTitle } else { Text("Show in launcher") }
+            }
+            .settingsEnabled(isEnabled)
         } header: {
             if showsHeader { SettingsSectionHeader(anchor) }
         }

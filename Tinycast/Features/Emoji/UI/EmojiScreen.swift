@@ -113,14 +113,14 @@ struct EmojiScreen: PaletteScreen {
     func move(_ delta: Int, axis: PaletteAxis, from selection: Int) -> Int? {
         let sections = sections
         let count = sections.reduce(0) { $0 + $1.entries.count }
-        guard count > 0 else { return selection }
         switch axis {
         case .vertical:
+            guard count > 0 else { return selection }
             let geometry = EmojiGridGeometry(
                 counts: sections.map(\.entries.count), columns: columns.rawValue)
             return delta > 0 ? geometry.down(from: selection) : geometry.up(from: selection)
         case .horizontal:
-            return min(max(selection + delta, 0), count - 1)
+            return EmojiGridGeometry.horizontalMove(from: selection, by: delta, count: count)
         }
     }
 

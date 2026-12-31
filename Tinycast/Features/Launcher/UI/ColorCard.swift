@@ -15,7 +15,7 @@ struct ColorCard: View {
     var body: some View {
         HStack(spacing: 0) {
             LeadCardColumn(
-                text: AttributedString(primary.string(for: color)), badge: primary.title)
+                text: AttributedString(primary.string(for: color)), badge: primary.title.resolved())
             Image(systemName: "arrow.right")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(.tertiary)
@@ -41,7 +41,7 @@ enum ColorActionsMenu {
             header: String(localized: "Copy Color as…"),
             items: ColorFormat.offered(for: color).map { format in
                 PopoverMenuItem(
-                    title: format.title, englishTitle: format.englishName, icon: .blank,
+                    localizedTitle: format.title, icon: .blank,
                     shortcut: format == primary ? "↵" : nil, detail: format.string(for: color)
                 ) {
                     core.clipboardCoordinator.copyColor(color, as: format)

@@ -17,7 +17,7 @@ enum PopoverMenuIcon: Equatable {
 
 struct PopoverMenuItem {
     let title: String
-    let englishTitle: String?
+    private(set) var titleResource: LocalizedStringResource?
     let icon: PopoverMenuIcon
     let isLoading: Bool
     let isEnabled: Bool
@@ -33,13 +33,11 @@ struct PopoverMenuItem {
     var isSelectable: Bool { isEnabled && !isLoading }
 
     init(
-        title: String, englishTitle: String? = nil, icon: PopoverMenuIcon,
-        isLoading: Bool = false, isEnabled: Bool = true,
+        title: String, icon: PopoverMenuIcon, isLoading: Bool = false, isEnabled: Bool = true,
         sectionTitle: String? = nil, startsSection: Bool = false, shortcut: String? = nil,
         detail: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void
     ) {
         self.title = title
-        self.englishTitle = englishTitle
         self.icon = icon
         self.isLoading = isLoading
         self.isEnabled = isEnabled
@@ -58,10 +56,11 @@ struct PopoverMenuItem {
         detail: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void
     ) {
         self.init(
-            title: localizedTitle.resolved(), englishTitle: localizedTitle.englishSource(), icon: icon,
+            title: localizedTitle.resolved(), icon: icon,
             isLoading: isLoading, isEnabled: isEnabled, sectionTitle: sectionTitle,
             startsSection: startsSection, shortcut: shortcut, detail: detail,
             isDestructive: isDestructive, action: action)
+        titleResource = localizedTitle
     }
 
     init(
@@ -402,7 +401,7 @@ private struct PopoverMenuRow: View {
                     case .asset(let name):
                         Image(name)
                             .resizable()
-                            .aspectRatio(contentMode: .fit)
+                            .scaledToFit()
                             .foregroundStyle(item.isDestructive ? Color.red : Color.secondary)
                             .frame(width: metrics.size.menuBrandIcon, height: metrics.size.menuBrandIcon)
                             .frame(width: metrics.size.menuIcon, height: metrics.size.menuIcon)

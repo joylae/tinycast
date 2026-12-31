@@ -15,12 +15,14 @@ final class MCPSettingsStore {
         servers = Self.decode(defaults.data(forKey: AppSettingsKey.mcpServers.rawValue))
     }
 
-    func server(id: UUID) -> MCPServer? {
-        servers.first { $0.id == id }
+    /// Adopts what another process stored.
+    func reload() {
+        let stored = Self.decode(defaults.data(forKey: AppSettingsKey.mcpServers.rawValue))
+        if stored != servers { servers = stored }
     }
 
-    func server(slug: String) -> MCPServer? {
-        servers.first { $0.slug == slug }
+    func server(id: UUID) -> MCPServer? {
+        servers.first { $0.id == id }
     }
 
     var enabledServers: [MCPServer] {

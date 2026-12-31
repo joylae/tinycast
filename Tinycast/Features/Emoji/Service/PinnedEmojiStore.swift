@@ -14,10 +14,11 @@ final class PinnedEmojiStore {
 
     init(fileURL: URL = AppPaths.applicationSupport().appendingPathComponent("emoji-pinned.json")) {
         self.fileURL = fileURL
-        let decoded =
-            (try? Data(contentsOf: fileURL))
-            .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
-        glyphs = Self.normalized(decoded)
+        glyphs = Self.normalized(Self.stored(at: fileURL))
+    }
+
+    private static func stored(at fileURL: URL) -> [String] {
+        (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
     }
 
     func toggle(_ glyph: String) {

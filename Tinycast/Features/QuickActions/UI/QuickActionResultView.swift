@@ -119,8 +119,8 @@ struct QuickActionResultView: View {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(metrics.typography.rowTitle)
                 .foregroundStyle(Theme.Colors.textSecondary)
-        case .needsLanguageDownload:
-            downloadPrompt
+        case .needsLanguageDownload(let language):
+            downloadPrompt(naming: language)
         }
     }
 
@@ -129,7 +129,7 @@ struct QuickActionResultView: View {
         let chunks = state.diff
         if !chunks.isEmpty {
             // One `Text` per chunk would break the wrap, so the runs are styled inside one string.
-            prose(Text(attributed(chunks)))
+            prose(Text(Self.attributed(chunks)))
         } else if state.action.rendersMarkdown {
             ChatMarkdownText(blocks: MarkdownBlock.parse(state.output, midStream: state.isRunning))
         } else {
@@ -145,7 +145,7 @@ struct QuickActionResultView: View {
             .textSelection(.enabled)
     }
 
-    private func attributed(_ chunks: [TextDiffEngine.Chunk]) -> AttributedString {
+    static func attributed(_ chunks: [TextDiffEngine.Chunk]) -> AttributedString {
         chunks.reduce(into: AttributedString()) { result, chunk in
             switch chunk {
             case .equal(let text):
@@ -164,9 +164,8 @@ struct QuickActionResultView: View {
     }
 
     /// System Settings, not `prepareTranslation`: its sheet never appears over this panel.
-    private var downloadPrompt: some View {
-        let language = TextTranslator.displayName(of: state.targetLanguage)
-        return VStack(alignment: .leading, spacing: metrics.spacing.lg) {
+    private func downloadPrompt(naming language: String) -> some View {
+        VStack(alignment: .leading, spacing: metrics.spacing.lg) {
             VStack(alignment: .leading, spacing: metrics.spacing.xs) {
                 Text("\(language) hasn't been downloaded yet.")
                     .font(metrics.typography.rowTitle)

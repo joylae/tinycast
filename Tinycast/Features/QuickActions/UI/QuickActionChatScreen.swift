@@ -9,8 +9,7 @@ struct QuickActionChatScreen: PaletteScreen {
 
     private var chat: AIChatState { session.chat }
     private var action: AIChatState.PrimaryAction {
-        if !vm.query.isEmpty, !session.isWorking { return .send }
-        return session.primaryAction
+        session.isPreparing ? .stop : chat.primaryAction(draft: vm.query)
     }
 
     struct Row: Identifiable { let id = "quick-action-chat" }
@@ -30,7 +29,7 @@ struct QuickActionChatScreen: PaletteScreen {
             items.append(
                 PopoverMenuItem(
                     localizedTitle: "Stop Response", systemImage: "stop.fill", shortcut: "⌘."
-                ) { coordinator.stopChatResponse() })
+                ) { session.stop() })
         }
         if coordinator.canContinueInChat {
             items.append(
@@ -44,7 +43,7 @@ struct QuickActionChatScreen: PaletteScreen {
                 PopoverMenuItem(
                     localizedTitle: "Regenerate Response", systemImage: "arrow.clockwise",
                     shortcut: "⌘R"
-                ) { coordinator.regenerateChat() })
+                ) { session.start(.regenerate) })
             items.append(
                 PopoverMenuItem(
                     localizedTitle: "Regenerate with Model…", systemImage: "arrow.clockwise",
@@ -55,7 +54,7 @@ struct QuickActionChatScreen: PaletteScreen {
                 PopoverMenuItem(
                     localizedTitle: "Copy Last Response", systemImage: "doc.on.doc",
                     startsSection: true, shortcut: "⌘↵"
-                ) { coordinator.copyChatResult() })
+                ) { copyResult() })
         }
         items.append(
             PopoverMenuItem(
@@ -67,16 +66,24 @@ struct QuickActionChatScreen: PaletteScreen {
 
     func activate(at selection: Int) {
         switch action {
-        case .stop: coordinator.stopChatResponse()
+        case .stop: session.stop()
         case .send:
-            if coordinator.send(vm.query) { vm.query = "" }
+            if chat.session.messages.isEmpty {
+                session.start(.initial)
+            } else if session.start(.followUp(vm.query)) {
+                vm.query = ""
+            }
         case .paste: coordinator.pasteChatResult()
         }
     }
 
+    private func copyResult() {
+        if let text = chat.lastCompletedResult { Paster.copyPlainText(text) }
+    }
+
     func secondary(at selection: Int) -> Bool {
         guard chat.lastCompletedResult != nil else { return false }
-        coordinator.copyChatResult()
+        copyResult()
         return true
     }
 
@@ -84,9 +91,9 @@ struct QuickActionChatScreen: PaletteScreen {
         switch shortcut {
         case .continueInChat where coordinator.canContinueInChat:
             coordinator.continueChatInWindow()
-        case .restart where canRegenerate: coordinator.regenerateChat()
+        case .restart where canRegenerate: session.start(.regenerate)
         case .restartWithModel where canRegenerate: openModel()
-        case .pin where chat.isStreaming: coordinator.stopChatResponse()
+        case .pin where session.isWorking: session.stop()
         case .settings: coordinator.showSettings()
         default: return false
         }
@@ -94,7 +101,7 @@ struct QuickActionChatScreen: PaletteScreen {
     }
 
     private var canRegenerate: Bool {
-        !session.isWorking && chat.session.messages.last?.role == .assistant
+        !session.isWorking && (chat.session.messages.isEmpty || chat.session.messages.last?.role == .assistant)
     }
 
     func body(selection: Int, scroll: ScrollIntent) -> AnyView {
@@ -115,11 +122,15 @@ struct QuickActionChatScreen: PaletteScreen {
                         .padding(metrics.spacing.xxl)
                 }
                 if !session.diff.isEmpty {
-                    QuickActionDiffView(chunks: session.diff)
-                        .padding(.horizontal, metrics.spacing.xxl)
-                        .padding(.vertical, metrics.spacing.md)
+                    ScrollView {
+                        Text(QuickActionResultView.attributed(session.diff))
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: metrics.size.quickActionPanelBody / 2)
+                    .padding(.horizontal, metrics.spacing.xxl)
+                    .padding(.vertical, metrics.spacing.md)
                 }
-                if chat.session.messages.isEmpty, chat.notice == nil {
+                if chat.session.messages.isEmpty, session.isPreparing {
                     HStack(spacing: metrics.spacing.sm) {
                         ProgressView().controlSize(.small)
                         Text("Working…").foregroundStyle(Theme.Colors.textSecondary)

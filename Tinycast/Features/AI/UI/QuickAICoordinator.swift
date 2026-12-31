@@ -8,6 +8,7 @@ final class QuickAICoordinator {
     private let palette: PaletteState
     private let paletteCoordinator: PaletteCoordinator
     private unowned let core: AppCore
+
     init(
         chats: AIChatSurfacesState, settings: AppSettings, palette: PaletteState,
         paletteCoordinator: PaletteCoordinator, core: AppCore
@@ -25,20 +26,12 @@ final class QuickAICoordinator {
 
     func show() {
         guard settings.aiEnabled else { return }
-        if core.quickActionCoordinator.chatSession != nil {
-            if paletteCoordinator.isShowing(.ai) {
-                paletteCoordinator.hidePalette()
-            } else {
-                paletteCoordinator.showPalette(mode: .ai)
-            }
-            return
-        }
         // Not `togglePalette`: the open policy decides a chat only on the way in.
         guard !paletteCoordinator.isShowing(.ai) else {
             paletteCoordinator.hidePalette()
             return
         }
-        applyOpenPolicy()
+        if core.quickActionCoordinator.chatSession == nil { applyOpenPolicy() }
         paletteCoordinator.showPalette(mode: .ai)
     }
 
@@ -53,16 +46,12 @@ final class QuickAICoordinator {
     /// ⇥ and the AI fallback: a fresh chat that carries the question, already asked.
     func ask(_ prompt: String) {
         guard settings.aiEnabled else { return }
-        if core.quickActionCoordinator.chatSession != nil {
-            show()
-            return
-        }
-        core.quickActionCoordinator.discardChat()
         // No question is no reason to skip the open policy: this is a summon, not an ask.
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             show()
             return
         }
+        core.quickActionCoordinator.discardChat()
         chat.startNewChat()
         paletteCoordinator.showPalette(mode: .ai)
         send(prompt)
@@ -70,22 +59,20 @@ final class QuickAICoordinator {
 
     /// Off leaves the screen too, so the palette never shows a feature that is gone.
     func leave() {
-        if core.quickActionCoordinator.chatSession == nil,
-            palette.mode == .ai || palette.mode == .aiHistory
-        {
-            palette.prepare(mode: .launcher)
-        }
+        guard core.quickActionCoordinator.chatSession == nil else { return }
+        if palette.mode == .ai || palette.mode == .aiHistory { palette.prepare(mode: .launcher) }
     }
 
     /// A file pasted at the launcher belongs in Quick AI, never in a search for its name.
     func attachPastedFileFromLauncher(files: [URL]) -> Bool {
-        guard settings.aiEnabled, !files.isEmpty else { return false }
+        guard settings.aiEnabled, core.quickActionCoordinator.chatSession == nil, !files.isEmpty else { return false }
         show()
         return attachPastedFile(files: files)
     }
 
     func attachPastedFile(files: [URL]) -> Bool {
-        chatCoordinator.attachPastedFile(files: files, to: chat)
+        guard core.quickActionCoordinator.chatSession == nil else { return false }
+        return chatCoordinator.attachPastedFile(files: files, to: chat)
     }
 
     /// The one place deciding whether summoning resumes; Pop to Root only forgets the screen.
@@ -176,19 +163,30 @@ final class QuickAICoordinator {
 
     func pasteLastResponse() {
         guard let text = chat.lastCompletedResult else { return }
-        let target = paletteCoordinator.previousTarget
-        guard let target else {
-            Paster.copyPlainText(text)
-            core.showMessage(
-                String(localized: "Couldn't paste the answer — copied instead"), tone: .danger)
-            return
-        }
-        core.quickActionCoordinator.deliverQuickAI(text, target: target)
-    }
-
-    func quickAIDidDeliver() {
-        paletteCoordinator.hidePalette(restoreFocus: false)
-        chat.startNewChat()
+        let id = chat.session.id
+        let target = paletteCoordinator.pasteTarget
+        core.textInjector.deliver(
+            InjectedText(text), target: target, expectedKeyword: nil, keywordLength: 0,
+            automaticGeneration: nil,
+            isValid: { [weak self] in
+                guard let self, chat.session.id == id, paletteCoordinator.isShowing(.ai),
+                    core.quickActionCoordinator.chatSession == nil,
+                    !chat.isStreaming, chat.lastCompletedResult == text
+                else { return false }
+                return target?.externalApp?.isActive ?? (target?.ownEditor?.window?.isVisible == true)
+            },
+            onDelivered: { [weak self] in
+                guard let self, chat.session.id == id, core.quickActionCoordinator.chatSession == nil,
+                    !chat.isStreaming, chat.lastCompletedResult == text
+                else { return }
+                if paletteCoordinator.isShowing(.ai) { paletteCoordinator.hidePalette(restoreFocus: false) }
+                chat.startNewChat()
+            },
+            onFailed: { [weak self] in
+                Paster.copyPlainText(text)
+                self?.core.showMessage(
+                    String(localized: "Couldn't paste the answer — copied instead"), tone: .danger)
+            })
     }
 
     /// Backspace on an empty composer takes the last staged image before it backs out of chat.
@@ -198,9 +196,5 @@ final class QuickAICoordinator {
 
     func clearAttachments() {
         chat.clearAttachments()
-    }
-
-    func removeAttachment(_ id: UUID) {
-        chat.removeAttachment(id)
     }
 }

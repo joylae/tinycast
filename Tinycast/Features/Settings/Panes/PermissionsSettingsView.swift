@@ -4,7 +4,8 @@ import SwiftUI
 
 struct PermissionsSettingsView: View {
     @Environment(AppCore.self) private var core
-    @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted()
+    @Environment(MainAppLink.self) private var mainApp
+    @State private var appControl = Permissions.appControlAccess()
     @State private var fullDiskAccess = Permissions.hasFullDiskAccess()
     @State private var calendarAccess = Permissions.calendarAccess()
     @State private var microphoneAccess = Permissions.microphoneAccess()
@@ -16,26 +17,33 @@ struct PermissionsSettingsView: View {
                 LabeledContent {
                     HStack(spacing: Theme.Spacing.lg) {
                         HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: accessibilityStatus.symbol)
-                                .accessibilityHidden(true)
-                            Text(accessibilityStatus.title)
+                            Image(
+                                systemName: appControl == .granted
+                                    ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                            )
+                            .accessibilityHidden(true)
+                            Text(appControl.title)
                         }
-                        .foregroundStyle(accessibilityStatus.tint)
-                        Button(accessibilityTrusted ? String(localized: "Open…") : String(localized: "Grant Access…")) {
+                        .foregroundStyle(appControl == .granted ? Color.green : .orange)
+                        Button(appControl == .notGranted ? "Grant Access…" : "Open…") {
                             Permissions.openAccessibilitySettings()
                         }
-                        .help("Opens Privacy & Security › Accessibility.")
+                        .help("Opens Privacy & Security › \(Permissions.appControlName).")
                     }
                 } label: {
                     HStack(spacing: Theme.Spacing.lg) {
-                        PermissionSettingsIcon(
-                            path:
-                                "/System/Library/ExtensionKit/Extensions/AccessibilitySettingsExtension.appex"
-                        )
+                        SettingsSymbolTile(
+                            symbol: "accessibility.fill", tint: SettingsTab.permissions.tint, scale: .feature)
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            SettingsRowTitle(.permissionsAccessibility, "Accessibility")
-                            Text("Allows pasting and window management.")
-                                .foregroundStyle(.secondary)
+                            SettingsRowTitle(.permissionsAccessibility, PrivacySettings.current.appControl)
+                            Group {
+                                if appControl == .limited {
+                                    Text("Tinycast can control only the apps you choose.")
+                                } else {
+                                    Text("Allows pasting and window management.")
+                                }
+                            }
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -52,17 +60,14 @@ struct PermissionsSettingsView: View {
                             Text(fullDiskAccessStatus.title)
                         }
                         .foregroundStyle(fullDiskAccessStatus.tint)
-                        Button(fullDiskAccess ? "Open…" : "Grant Access…") {
+                        Button(fullDiskAccess ? "Open…" : "Open Privacy Settings…") {
                             Permissions.openFullDiskAccessSettings()
                         }
-                        .help("Opens Privacy & Security › Full Disk Access.")
+                        .help("Open Privacy & Security and select Full Disk Access.")
                     }
                 } label: {
                     HStack(spacing: Theme.Spacing.lg) {
-                        Image(systemName: "internaldrive.fill")
-                            .font(.system(size: SettingsListMetrics.iconSize - Theme.Spacing.xs))
-                            .frame(width: SettingsListMetrics.iconSize)
-                            .accessibilityHidden(true)
+                        SettingsSymbolTile(symbol: "internaldrive.fill", tint: .gray, scale: .feature)
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             SettingsRowTitle(.permissionsFullDiskAccess, "Full Disk Access")
                             Text("Allows File Search and finding protected app leftovers.")
@@ -72,6 +77,10 @@ struct PermissionsSettingsView: View {
                 }
             } header: {
                 SettingsSectionHeader(.permissionsFullDiskAccess)
+            } footer: {
+                if #available(macOS 27.3, *) {
+                    Text("Open Privacy & Security and select Full Disk Access.")
+                }
             }
 
             Section {
@@ -83,23 +92,29 @@ struct PermissionsSettingsView: View {
                             Text(calendarStatus.title)
                         }
                         .foregroundStyle(calendarStatus.tint)
-                        Button(calendarNeedsPrompt ? String(localized: "Grant Access…") : String(localized: "Open…")) {
+                        Button(calendarNeedsPrompt ? "Grant Access…" : "Open…") {
                             // Settings lists no app TCC was never asked about, so asking is the way in.
                             if calendarNeedsPrompt {
-                                core.calendarCoordinator.setCalendarEnabled(true)
+                                Task {
+                                    guard await core.calendarCoordinator.setCalendarEnabled(true) else {
+                                        return
+                                    }
+                                    core.calendarStore.start()
+                                    mainApp.send(.reloadCalendar)
+                                }
                             } else {
                                 Permissions.openCalendarSettings()
                             }
                         }
                         .help(
                             calendarNeedsPrompt
-                                ? String(localized: "Turns the calendar on, then asks macOS for access.")
-                                : String(localized: "Opens Privacy & Security › Calendars."))
+                                ? "Turns the calendar on, then asks macOS for access."
+                                : "Opens Privacy & Security › Calendars.")
                     }
                 } label: {
                     HStack(spacing: Theme.Spacing.lg) {
-                        PermissionSettingsIcon(
-                            path: "/System/Applications/Calendar.app")
+                        SettingsSymbolTile(
+                            symbol: "calendar", tint: SettingsTab.calendar.tint, scale: .feature)
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             SettingsRowTitle(.permissionsCalendars, "Calendars")
                             Text("Allows joining your next meeting.")
@@ -137,10 +152,8 @@ struct PermissionsSettingsView: View {
                     }
                 } label: {
                     HStack(spacing: Theme.Spacing.lg) {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: SettingsListMetrics.iconSize - Theme.Spacing.xs))
-                            .frame(width: SettingsListMetrics.iconSize)
-                            .accessibilityHidden(true)
+                        SettingsSymbolTile(
+                            symbol: "mic.fill", tint: SettingsTab.dictation.tint, scale: .feature)
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             SettingsRowTitle(.permissionsMicrophone, "Microphone")
                             Text("Allows dictating text.")
@@ -160,16 +173,8 @@ struct PermissionsSettingsView: View {
 
     private var calendarNeedsPrompt: Bool { calendarAccess == .notDetermined }
 
-    private var accessibilityStatus: (title: String, symbol: String, tint: Color) {
-        grantStatus(accessibilityTrusted)
-    }
-
     private var fullDiskAccessStatus: (title: String, symbol: String, tint: Color) {
-        grantStatus(fullDiskAccess)
-    }
-
-    private func grantStatus(_ granted: Bool) -> (title: String, symbol: String, tint: Color) {
-        granted
+        fullDiskAccess
             ? (String(localized: "Granted"), "checkmark.circle.fill", .green)
             : (String(localized: "Not granted"), "exclamationmark.triangle.fill", .orange)
     }
@@ -193,33 +198,16 @@ struct PermissionsSettingsView: View {
     }
 
     private func refresh() {
-        let trusted = Permissions.isAccessibilityTrusted()
-        if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+        let access = Permissions.appControlAccess()
+        if access != appControl { appControl = access }
         let diskAccess = Permissions.hasFullDiskAccess()
         if diskAccess != fullDiskAccess {
             fullDiskAccess = diskAccess
-            core.fileIndexer.refreshAccess()
+            mainApp.send(.refreshFileAccess)
         }
-        let access = Permissions.calendarAccess()
-        if access != calendarAccess { calendarAccess = access }
+        let calendar = Permissions.calendarAccess()
+        if calendar != calendarAccess { calendarAccess = calendar }
         let microphone = Permissions.microphoneAccess()
         if microphone != microphoneAccess { microphoneAccess = microphone }
-    }
-}
-
-private struct PermissionSettingsIcon: View {
-    let path: String
-
-    var body: some View {
-        Image(nsImage: IconCache.icon(forFile: path))
-            .resizable()
-            .renderingMode(.original)
-            .interpolation(.high)
-            .id(IconCache.style.generation)
-            .frame(
-                width: SettingsListMetrics.iconSize,
-                height: SettingsListMetrics.iconSize
-            )
-            .accessibilityHidden(true)
     }
 }

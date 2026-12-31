@@ -1,7 +1,6 @@
 import AppKit
 import Observation
 
-/// The single funnel for every Quick Action, however it was started.
 @MainActor
 @Observable
 final class QuickActionCoordinator {
@@ -13,13 +12,8 @@ final class QuickActionCoordinator {
     }
 
     private enum Target {
-        case external(NSRunningApplication?)
+        case external(NSRunningApplication?, anchor: TextInjector.SelectionAnchor? = nil)
         case note(NoteSelection)
-
-        var externalApp: NSRunningApplication? {
-            guard case .external(let app) = self else { return nil }
-            return app
-        }
     }
 
     private let settings: AppSettings
@@ -34,11 +28,13 @@ final class QuickActionCoordinator {
     private let aliases: AliasStore
     private let paletteCoordinator: PaletteCoordinator
     private let panels = QuickActionPanelController()
-    private(set) var chatSession: QuickActionChatSession?
-    private var chatTarget: Target?
+    private var preview: (session: QuickActionChatSession, target: Target)?
+    var chatSession: QuickActionChatSession? { preview?.session }
+    var canContinueInChat: Bool {
+        guard let chatSession, settings.aiEnabled, !chatSession.isPreparing else { return false }
+        return !chatSession.chat.session.messages.isEmpty
+    }
     private unowned let core: AppCore
-    private var palette: PaletteState { core.palette }
-    var canContinueInChat: Bool { settings.aiEnabled }
 
     private static let launcherCommands = Set(BuiltInQuickAction.allCases.map(CommandID.init))
 
@@ -69,13 +65,13 @@ final class QuickActionCoordinator {
         self.core = core
     }
 
-    /// Launcher rows come and go with the switch; the Carbon bindings stay registered.
     func applyEnabled() {
         appIndex.setCommandsVisible(Self.launcherCommands, settings.quickActionsEnabled)
         applyCustomQuickActionsPresence()
         guard settings.quickActionsEnabled else {
+            let wasPreviewing = chatSession != nil
             cancel()
-            discardChat()
+            if wasPreviewing { core.quickAICoordinator.leave() }
             core.applyInstalledAILifecycle()
             return
         }
@@ -100,9 +96,8 @@ final class QuickActionCoordinator {
                     title: String(localized: "Enable AI Quick Actions?"),
                     message: String(
                         localized: """
-                            Tinycast needs the Accessibility permission to read the text you have \
-                            selected in other apps and replace it. Nothing is read until you press \
-                            a shortcut.
+                            Allow Tinycast to read and replace selected text under “\(Permissions.appControlName)”. \
+                            Tinycast reads your selection only when you run a Quick Action.
                             """),
                     symbol: "wand.and.sparkles", confirmTitle: String(localized: "Continue"),
                     tone: .neutral,
@@ -152,6 +147,14 @@ final class QuickActionCoordinator {
                 message: String(localized: "Its instructions, shortcut and learned ranking go with it."),
                 symbol: action.symbol, confirmTitle: String(localized: "Delete"))
         else { return }
+        if let mainApp = core.mainApp {
+            mainApp.send(.deleteCustomQuickAction(id))
+        } else {
+            removeCustomQuickAction(id: id)
+        }
+    }
+
+    func removeCustomQuickAction(id: UUID) {
         // Unwound only once the row is gone, so a kept record never loses its shortcut.
         do {
             guard let removed = try customActions.remove(id: id) else { return }
@@ -186,14 +189,9 @@ final class QuickActionCoordinator {
     }
 
     func run(_ action: QuickAction) {
-        guard settings.quickActionsEnabled else { return }
-        if chatSession != nil { discardChat() }
-        guard running == nil else { return }
-        let source =
-            paletteCoordinator.isVisible
-            ? InjectionTarget.behindPalette(
-                ownWindow: paletteCoordinator.previousOwnWindow, app: paletteCoordinator.targetApp)
-            : InjectionTarget.current()
+        guard settings.quickActionsEnabled, running == nil else { return }
+        discardChat()
+        let source = paletteCoordinator.pasteTarget
         let target: Target
         if let editor = source?.ownEditor as? NoteTextView {
             target = .note(
@@ -201,7 +199,7 @@ final class QuickActionCoordinator {
                     editor: editor, document: core.notesCoordinator.editorInput,
                     range: editor.selectedRange(), text: editor.injectableSelection))
         } else {
-            target = .external(paletteCoordinator.targetApp)
+            target = .external(source?.externalApp)
         }
         if paletteCoordinator.isVisible {
             paletteCoordinator.hidePalette(restoreFocus: source?.ownEditor is NoteTextView)
@@ -210,6 +208,7 @@ final class QuickActionCoordinator {
     }
 
     func cancel() {
+        discardChat()
         generation += 1
         running?.cancel()
         running = nil
@@ -233,137 +232,66 @@ final class QuickActionCoordinator {
         let selection: String
         do {
             switch target {
-            case .external(let app):
+            case .external(let app, _):
                 selection = try await QuickActionRunner.selection(in: app, using: injector)
             case .note(let note):
                 selection = try QuickActionRunner.accepted(note.text)
             }
         } catch let failure as QuickActionFailure {
+            guard !Task.isCancelled else { return }
             reportRefusal(failure)
             return
         } catch {
             core.showMessage(error.localizedDescription, tone: .danger)
             return
         }
-        let state = QuickActionPanelState(
-            action: action, original: selection, targetLanguage: targetLanguage)
+        guard !Task.isCancelled, settings.quickActionsEnabled else { return }
         let previews = store.settings.previewsResult(action)
         if previews, !action.usesTranslationFramework {
-            beginChat(state, target: target)
+            beginChat(action, original: selection, target: target)
             return
         }
+        let state = QuickActionPanelState(
+            action: action, original: selection, targetLanguage: targetLanguage)
         if previews { present(state, target: target) }
         await perform(state, target: target, previewing: previews)
     }
 
-    private func beginChat(_ state: QuickActionPanelState, target: Target) {
-        let chat = core.aiChats.makeEphemeralState()
-        let selection = store.model(for: state.action) ?? core.aiSettings.defaultModel
+    private func beginChat(_ action: QuickAction, original: String, target: Target) {
         let session = QuickActionChatSession(
-            action: state.action, original: state.original,
+            action: action, original: original,
             instructions: QuickActionPrompt.instructions(
-                for: state.action, override: store.settings.instructionOverride(for: state.action)),
-            model: selection, chat: chat)
-        chat.onReplyFinished = { [weak self] chat in
-            guard let self, chatSession?.chat === chat, !paletteCoordinator.isVisible else { return }
-            core.showMessage(String(localized: "Quick AI response ready"))
+                for: action, override: store.settings.instructionOverride(for: action)),
+            model: store.model(for: action) ?? core.aiSettings.defaultModel,
+            chat: core.aiChats.makeEphemeralState()
+        ) { [unowned core] model, id in
+            try await core.quickActionProvider(for: action, in: id, model: model)
         }
-        chatSession = session
-        chatTarget = target
-        palette.prepare(mode: .ai)
-        core.palette.query = ""
-        if let app = target.externalApp { core.palette.pasteTarget = PasteTarget(app: app) }
-        paletteCoordinator.showPalette(mode: .ai)
-        session.start { await self.generateInitial(session) }
-    }
-
-    private func generateInitial(_ session: QuickActionChatSession) async {
-        do {
-            let provider = try await core.quickActionProvider(
-                for: session.action, in: session.toolSessionID, model: session.model)
-            guard chatSession === session, !Task.isCancelled else { return }
-            let sent = session.chat.send(
-                session.original, using: provider, model: session.model,
-                instructions: session.instructions,
-                contextBudget: session.model?.isOnDevice == true
-                    ? AppleIntelligence.contextBudget : ChatSession.defaultTextBudget,
-                requestText: QuickActionPrompt.message(
-                    for: session.action, selection: session.original),
-                maxOutputTokens: session.outputBudget(using: provider))
-            if !sent { session.chat.report(String(localized: "The action is already running.")) }
-        } catch {
-            guard chatSession === session, !Task.isCancelled else { return }
-            session.chat.report(error.localizedDescription)
+        session.chat.onReplyFinished = { [weak self] chat in
+            guard let self, chatSession?.chat === chat else { return }
+            core.planUsageCoordinator.replyFinished(on: chat.session.model)
+            if !paletteCoordinator.isVisible {
+                core.showMessage(String(localized: "Quick AI response ready"))
+            }
         }
-    }
-
-    @discardableResult
-    func send(_ input: String) -> Bool {
-        guard let session = chatSession, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            !session.isWorking
-        else { return false }
-        session.start { await self.send(input, in: session) }
-        return true
-    }
-
-    private func send(_ input: String, in session: QuickActionChatSession) async {
-        do {
-            let provider = try await core.quickActionProvider(
-                for: session.action, in: session.toolSessionID, model: session.model)
-            guard chatSession === session, !Task.isCancelled else { return }
-            session.chat.send(
-                input, using: provider, model: session.model,
-                instructions: session.instructions,
-                contextBudget: session.model?.isOnDevice == true
-                    ? AppleIntelligence.contextBudget : ChatSession.defaultTextBudget,
-                maxOutputTokens: session.outputBudget(using: provider))
-        } catch {
-            guard chatSession === session, !Task.isCancelled else { return }
-            session.chat.report(error.localizedDescription)
+        switch target {
+        case .external(let app, _):
+            preview = (session, .external(app, anchor: app.flatMap { injector.selectionAnchor(in: $0) }))
+        case .note:
+            preview = (session, target)
         }
-    }
-
-    func stopChatResponse() { chatSession?.stop() }
-
-    func regenerateChat() {
-        guard let session = chatSession else { return }
-        session.start { await self.regenerate(session) }
-    }
-
-    private func regenerate(_ session: QuickActionChatSession) async {
-        do {
-            let provider = try await core.quickActionProvider(
-                for: session.action, in: session.toolSessionID, model: session.model)
-            guard chatSession === session, !Task.isCancelled else { return }
-            session.chat.regenerate(
-                using: provider, model: session.model,
-                instructions: session.instructions,
-                contextBudget: session.model?.isOnDevice == true
-                    ? AppleIntelligence.contextBudget : ChatSession.defaultTextBudget,
-                maxOutputTokens: session.outputBudget(using: provider))
-        } catch {
-            guard chatSession === session, !Task.isCancelled else { return }
-            session.chat.report(error.localizedDescription)
-        }
+        paletteCoordinator.showPalette(mode: .ai, seeding: "")
+        session.start(.initial)
     }
 
     func continueChatInWindow() {
-        guard settings.aiEnabled, let session = chatSession,
-            !session.chat.session.messages.isEmpty
+        guard canContinueInChat, let session = chatSession,
+            core.aiChats.continueInWindow(session.chat, draft: core.palette.query)
         else { return }
-        let draft = core.palette.query
+        endPreview(session)
         core.palette.query = ""
-        core.mcpCoordinator.endSession(session.toolSessionID)
-        chatSession = nil
-        chatTarget = nil
         paletteCoordinator.hidePalette(restoreFocus: false)
-        core.aiChats.continueInWindow(session.chat, draft: draft)
         core.aiChatCoordinator.showWindow()
-    }
-
-    func copyChatResult() {
-        guard let session = chatSession, let text = session.chat.lastCompletedResult else { return }
-        Paster.copyPlainText(text)
     }
 
     func showSettings() {
@@ -372,38 +300,21 @@ final class QuickActionCoordinator {
     }
 
     func pasteChatResult() {
-        guard let session = chatSession, let target = chatTarget,
+        guard let (session, target) = preview, !session.isWorking,
             let text = session.chat.lastCompletedResult
         else { return }
-        deliver(text, to: target, action: session.action)
-    }
-
-    func quickAIResultDelivered() {
-        core.quickAICoordinator.quickAIDidDeliver()
-    }
-
-    func deliverQuickAI(_ text: String, target: InjectionTarget) {
-        injector.deliver(
-            InjectedText(text), target: target, expectedKeyword: nil, keywordLength: 0,
-            automaticGeneration: nil, activateTarget: false,
-            onDelivered: { [weak self] in self?.quickAIResultDelivered() },
-            onFailed: { [weak self] in
-                Paster.copyPlainText(text)
-                self?.core.showMessage(
-                    String(localized: "Couldn't paste the answer — copied instead"), tone: .danger)
-            })
+        deliver(text, to: target, action: session.action, session: session)
     }
 
     func discardChat() {
         guard let session = chatSession else { return }
         session.stop()
-        core.mcpCoordinator.endSession(session.toolSessionID)
-        chatSession = nil
-        chatTarget = nil
+        endPreview(session)
     }
 
-    func paletteDidPopToRoot() {
-        discardChat()
+    private func endPreview(_ session: QuickActionChatSession) {
+        preview = nil
+        core.mcpCoordinator.endSession(session.toolSessionID)
     }
 
     /// A missing permission cannot be fixed from a pill that fades, so it earns a dialog instead.
@@ -417,12 +328,7 @@ final class QuickActionCoordinator {
             guard
                 await core.reportFailure(
                     title: String(localized: "AI Quick Actions can't read your selection"),
-                    message: String(
-                        localized: """
-                            Tinycast needs the Accessibility permission to read the text you have \
-                            selected and replace it. If Tinycast is already listed, switch it off \
-                            and on again — a rebuilt app keeps a stale entry.
-                            """),
+                    message: failure.localizedDescription,
                     symbol: "wand.and.sparkles", recovery: String(localized: "Open System Settings"))
             else { return }
             Permissions.openAccessibilitySettings()
@@ -440,10 +346,10 @@ final class QuickActionCoordinator {
             deliver(text, to: target, action: state.action)
         } catch let error where error is CancellationError || Task.isCancelled {
             return
-        } catch let error as TextTranslator.Failure where error.needsDownload {
+        } catch TextTranslator.Failure.notInstalled(let language) {
             // A HUD cannot say where the download lives, so this has to become a panel.
             if !previewing { present(state, target: target) }
-            state.requireLanguageDownload()
+            state.requireLanguageDownload(language)
         } catch {
             report(error, state: state, previewing: previewing)
         }
@@ -486,13 +392,18 @@ final class QuickActionCoordinator {
     }
 
     /// A replacement that never lands would otherwise lose the reply, so the clipboard keeps it.
-    private func deliver(_ text: String, to target: Target, action: QuickAction) {
+    private func deliver(
+        _ text: String, to target: Target, action: QuickAction, session: QuickActionChatSession? = nil
+    ) {
         let onDelivered: @MainActor @Sendable () -> Void = { [weak self] in
-            if self?.chatSession != nil {
-                self?.paletteCoordinator.hidePalette(restoreFocus: false)
-                self?.discardChat()
+            guard let self else { return }
+            if let session, chatSession === session, !session.isWorking,
+                session.chat.lastCompletedResult == text
+            {
+                discardChat()
+                if paletteCoordinator.isShowing(.ai) { paletteCoordinator.hidePalette(restoreFocus: false) }
             }
-            self?.core.showMessage(String(localized: "\(action.title) applied"))
+            core.showMessage(String(localized: "\(action.title) applied"))
         }
         let onFailed: @MainActor @Sendable () -> Void = { [weak self] in
             Paster.copyPlainText(text)
@@ -501,14 +412,16 @@ final class QuickActionCoordinator {
                 tone: .danger)
         }
         switch target {
-        case .external(let app):
+        case .external(let app, let anchor):
             injector.replaceSelection(
-                with: text, in: app, activateTarget: chatSession == nil,
+                with: text, in: app,
                 isValid: { [weak self] in
-                    guard let expected = self?.chatSession?.original, let app,
-                        let current = AccessibilityText.selection(in: app)
-                    else { return self?.chatSession == nil }
-                    return current == expected
+                    guard let session else { return true }
+                    guard let self, chatSession === session, paletteCoordinator.isShowing(.ai),
+                        !session.isWorking, session.chat.lastCompletedResult == text,
+                        let app, app.isActive, let anchor, injector.selectionAnchor(in: app) == anchor
+                    else { return false }
+                    return AccessibilityText.selection(in: app) == session.original
                 },
                 onDelivered: onDelivered, onFailed: onFailed)
         case .note(let note):
@@ -565,12 +478,5 @@ final class QuickActionCoordinator {
             let languages = await TextTranslator.supportedLanguages()
             self?.offeredLanguages = languages
         }
-    }
-}
-
-extension TextTranslator.Failure {
-    var needsDownload: Bool {
-        if case .notInstalled = self { return true }
-        return false
     }
 }

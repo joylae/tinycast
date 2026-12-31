@@ -79,8 +79,8 @@ final class SnippetCoordinator {
                     title: String(localized: "Enable snippets?"),
                     message: String(
                         localized: """
-                            Keyword expansion requires the Accessibility permission. Keystrokes stay on \
-                            this Mac.
+                            Allow keyword expansion under “\(Permissions.appControlName)”. \
+                            Keystrokes stay on this Mac.
                             """),
                     symbol: "curlybraces", confirmTitle: String(localized: "Continue"), tone: .neutral,
                     confirmRole: .standard)
@@ -150,14 +150,11 @@ final class SnippetCoordinator {
                 symbol: "curlybraces", confirmTitle: String(localized: "Add"), tone: .neutral,
                 confirmRole: .standard)
         else { return }
-        // Matched as a backup import matches, so the same link twice leaves no second copy.
-        let existing = Set(store.snippets.map { [$0.snippet.name, $0.snippet.text] })
-        let fresh = incoming.filter { !existing.contains([$0.name, $0.text]) }
-        guard !fresh.isEmpty else {
-            return core.showMessage(String(localized: "Nothing to Import"), tone: .neutral)
-        }
         do {
-            let created = try await store.importSnippets(fresh)
+            let created = try await store.importSnippets(incoming)
+            guard !created.isEmpty else {
+                return core.showMessage(String(localized: "Nothing to Import"), tone: .neutral)
+            }
             core.showMessage(String(localized: "Imported \(created.count) snippets."))
         } catch {
             await core.showNotice(
@@ -187,14 +184,18 @@ final class SnippetCoordinator {
         let snippet = editor.snippet
         defer { editor.isSaving = false }
         do {
+            let confirmation: String
             if var record = editor.record {
                 record.snippet = snippet
                 try await store.save(record)
+                confirmation = String(localized: "Snippet saved")
             } else {
                 try await store.create(snippet)
+                confirmation = String(localized: "Snippet created")
             }
             guard !Task.isCancelled, self.editor === editor else { return }
             cancelSnippetEditing()
+            showMessage(confirmation, .success)
         } catch {
             guard !Task.isCancelled, self.editor === editor else { return }
             editor.errorMessage = error.localizedDescription
@@ -262,7 +263,7 @@ final class SnippetCoordinator {
     func startSnippetKeywordListener() {
         // `beginAutomaticExpansion` is the gate, so this callback doesn't re-check anything.
         listener.start(
-            onUserActivity: { [weak self] in self?.injector.cancelAutomaticExpansion() },
+            cancelExpansion: { [weak self] in self?.injector.cancelAutomaticExpansion() },
             onMatch: { [weak self] id, keyword, keywordLength, target in
                 guard let self,
                     let generation = self.injector.beginAutomaticExpansion(target: target)
@@ -312,7 +313,8 @@ final class SnippetCoordinator {
         guard let record = records.first(where: { $0.id == id }) else { return }
         let context = injector.captureExpansionContext(
             target: target,
-            clipboardHistory: clipboardHistoryForExpansion())
+            clipboardHistory: clipboardHistoryForExpansion()
+        ).context
         let result = SnippetTemplateEngine.expand(record, snippets: records, context: context)
         guard result.missingArguments.isEmpty else {
             promptSnippetArguments(
@@ -371,16 +373,17 @@ final class SnippetCoordinator {
         if automaticGeneration == nil {
             guard injector.prepareInteractiveExpansion(target: target) else { return }
         }
-        let context = injector.captureExpansionContext(
+        let captured = injector.captureExpansionContext(
             target: target,
             clipboardHistory: clipboardHistoryForExpansion())
+        let context = captured.context
         let result = SnippetTemplateEngine.expand(
             record,
             snippets: records,
             context: context)
         // A typed keyword leaves nothing selected, so only an insertion asked for borrows a ⌘C.
         guard automaticGeneration == nil, result.readsSelection, context.selection.isEmpty,
-            let app = target?.externalApp
+            let app = captured.copySource
         else {
             finishExpansion(
                 record,

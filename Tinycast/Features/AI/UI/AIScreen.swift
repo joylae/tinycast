@@ -116,7 +116,6 @@ struct AIScreen: PaletteScreen {
         return true
     }
 
-    /// Raycast's chords where it has one; ⌘Y is History, as in Safari, and ⌘. is Stop.
     func perform(_ shortcut: PaletteShortcut, at selection: Int) -> Bool {
         switch shortcut {
         case .continueInChat: coordinator.continueInChat()
@@ -245,7 +244,7 @@ private struct AttachmentsPill: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .tooltip(attachments.map(\.name).joined(separator: "\n"), edge: .bottom)
+        .help(attachments.map(\.name).joined(separator: "\n"))
         .accessibilityLabel(
             attachments.count == 1
                 ? "Attached \(attachments[0].name)" : "\(attachments.count) files attached")

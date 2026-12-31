@@ -96,10 +96,8 @@ private struct ChatHistoryRow: View {
     }
 
     var body: some View {
-        IconCache.observeStyle()
-        return HStack(spacing: metrics.spacing.lg) {
-            Image(nsImage: IconCache.symbolIcon(named: "bubble.left")).resizable()
-                .frame(width: metrics.size.resultRowIcon, height: metrics.size.resultRowIcon)
+        HStack(spacing: metrics.spacing.lg) {
+            ResultRowSymbol(name: "bubble.left")
             VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
                 Text(conversation.displayTitle)
                     .font(metrics.typography.rowTitle)

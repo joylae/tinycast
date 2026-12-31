@@ -48,7 +48,7 @@ struct NoteEditorView: NSViewRepresentable {
         }
         let editorUndoManager = UndoManager()
         let renderer: NoteMarkdownRenderer
-        /// Replaced by the harness, which records a link instead of opening a browser.
+        /// Replaced by a test, which records a link instead of opening a browser.
         var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
         private var input: NoteEditorInput
@@ -138,6 +138,13 @@ struct NoteEditorView: NSViewRepresentable {
             guard !isInstalling else { return }
             renderer.selectionDidChange()
             reportFormatting()
+        }
+
+        func textView(
+            _ textView: NSTextView, willChangeSelectionFromCharacterRange oldRange: NSRange,
+            toCharacterRange newRange: NSRange
+        ) -> NSRange {
+            renderer.restingCaret(newRange, from: oldRange)
         }
 
         func textView(

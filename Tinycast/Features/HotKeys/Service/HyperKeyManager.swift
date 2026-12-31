@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 @MainActor
 @Observable
 final class HyperKeyManager: HealthCheckable {
-    enum Status: Equatable {
+    enum Status: Codable, Equatable, Sendable {
         case off
         case active
         case needsAccessibility
@@ -22,7 +22,8 @@ final class HyperKeyManager: HealthCheckable {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let hotKeys: HotKeyManager
     @ObservationIgnored private let tap = HyperKeyTap()
-    @ObservationIgnored private lazy var remapper = KeyboardRemapper(instanceLock: instanceLock)
+    @ObservationIgnored private lazy var remapper = KeyboardRemapper<HIDEventSystem>(
+        instanceLock: instanceLock)
     @ObservationIgnored private let secureInput = SecureInputMonitor()
     @ObservationIgnored private let instanceLock = RemapInstanceLock(
         url: .temporaryDirectory.appending(path: "com.tinycast.hyper-key.lock"))
@@ -30,6 +31,7 @@ final class HyperKeyManager: HealthCheckable {
     @ObservationIgnored private var darwinObservers: [DarwinNotificationToken] = []
     @ObservationIgnored private var runningAppsObservation: NSKeyValueObservation?
     @ObservationIgnored private var permissionRetry: Task<Void, Never>?
+    @ObservationIgnored private var isTerminating = false
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
 
     private enum PauseReason {
@@ -44,6 +46,7 @@ final class HyperKeyManager: HealthCheckable {
     func start() {
         secureInput.onChange = { [weak self] _ in self?.secureInputChanged() }
         tap.onUnmappedCapsLock = { [weak self] in self?.repairRemap() }
+        remapper.onKeyboardConnected = { [weak self] in self?.updateForwarding() }
         remapper.clearLeftovers()
         observeSettings()
         observeSystem()
@@ -58,6 +61,12 @@ final class HyperKeyManager: HealthCheckable {
 
     /// The HID remap outlives the process, so hand the key back before exiting.
     func prepareForTermination() {
+        isTerminating = true
+        permissionRetry?.cancel()
+        permissionRetry = nil
+        observers.removeAll()
+        darwinObservers.removeAll()
+        runningAppsObservation = nil
         stop(.off)
     }
 
@@ -103,6 +112,7 @@ final class HyperKeyManager: HealthCheckable {
 
     /// Idempotent: every input funnels here, and it converges on what the settings ask for.
     private func apply() {
+        guard !isTerminating else { return }
         let key = settings.hyperKey
         guard let route = key.route(secureInputCompatible: isSecureInputCompatible) else {
             return stop(.off)
@@ -115,9 +125,15 @@ final class HyperKeyManager: HealthCheckable {
         guard tap.install() else { return retryLater(.needsAccessibility) }
         if key == .capsLock, remapper.mapping == nil { tap.unlatchCapsLock() }
         // A modifier needs no remap, so cleanup still pending on some keyboard cannot block it.
-        guard remapper.apply(route.remap) || route.remap == nil else { return retryLater(.remapUnavailable) }
-        healthTicker?.unsubscribe(self)
+        let update = remapper.apply(route.remap)
+        guard update != .failed || route.remap == nil else { return retryLater(.remapUnavailable) }
+        if update == .unconfirmed {
+            healthTicker?.subscribe(self)
+        } else {
+            healthTicker?.unsubscribe(self)
+        }
         status = .active
+        updateForwarding()
         syncSecureInputHotKeys()
     }
 
@@ -158,17 +174,19 @@ final class HyperKeyManager: HealthCheckable {
     private func repairRemap() {
         guard status == .active else { return }
         let result = remapper.repair()
-        guard result.succeeded else { return retryLater(.remapUnavailable) }
-        if result.changed, settings.hyperKey == .capsLock { tap.unlatchCapsLock() }
+        guard result != .failed else { return retryLater(.remapUnavailable) }
+        if result == .changed, settings.hyperKey == .capsLock { tap.unlatchCapsLock() }
     }
 
     private var isSecureInputCompatible: Bool {
         settings.hyperKey.supportsSecureInputCompatibility && settings.hyperKeySecureInputCompatibility
     }
 
-    /// One-second retry while waiting, never while active. See docs/features/hotkeys.md#lifecycle.
+    /// A delayed write gets one recheck with the tap and recovery journal still in place.
     func healthCheck() {
-        apply()
+        guard status == .active else { return apply() }
+        healthTicker?.unsubscribe(self)
+        remapper.retryUnconfirmed()
     }
 
     /// macOS drops a tap whose grant is revoked, so rebuilding also re-checks the grant.
@@ -180,6 +198,7 @@ final class HyperKeyManager: HealthCheckable {
 
     /// tccd announces a change before the new grant reads back, so the retry waits a beat.
     private func permissionsChanged() {
+        guard !isTerminating else { return }
         permissionRetry?.cancel()
         permissionRetry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -193,6 +212,7 @@ final class HyperKeyManager: HealthCheckable {
     private func secureInputChanged() {
         // The tap saw neither end of anything typed inside, so a half-held chord is stale.
         tap.cancelHold()
+        updateForwarding()
         syncSecureInputHotKeys()
     }
 
@@ -211,6 +231,10 @@ final class HyperKeyManager: HealthCheckable {
 
     // MARK: - Observation
 
+    private func updateForwarding() {
+        if status == .active { tap.updateForwarding() }
+    }
+
     /// Fires synchronously on main before the write lands, so the task re-arms, then applies.
     private func observeSettings() {
         withObservationTracking {
@@ -220,7 +244,7 @@ final class HyperKeyManager: HealthCheckable {
             _ = settings.hyperKeyQuickPress
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, !self.isTerminating else { return }
                 self.observeSettings()
                 self.apply()
             }
@@ -231,6 +255,7 @@ final class HyperKeyManager: HealthCheckable {
         let workspace = NSWorkspace.shared.notificationCenter
         let distributed = DistributedNotificationCenter.default()
         observers = [
+            observe(workspace, NSWorkspace.didActivateApplicationNotification) { $0.updateForwarding() },
             observe(workspace, NSWorkspace.willSleepNotification) { $0.pause(.asleep) },
             observe(workspace, NSWorkspace.didWakeNotification) { $0.resume(.asleep) },
             observe(workspace, NSWorkspace.sessionDidResignActiveNotification) {

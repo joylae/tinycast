@@ -33,8 +33,10 @@ final class AIChatCoordinator {
         chats.onReplyFinished = { [weak self] chat in
             guard let self else { return }
             nameIfNeeded(chat)
-            guard chat === chats.quickAI, !paletteCoordinator.isVisible else { return }
-            core.showMessage(String(localized: "Quick AI response ready"))
+            core.planUsageCoordinator.replyFinished(on: model(for: chat))
+            if chat === chats.quickAI, !paletteCoordinator.isVisible {
+                core.showMessage(String(localized: "Quick AI response ready"))
+            }
         }
     }
 
@@ -429,7 +431,11 @@ final class AIChatCoordinator {
 
     /// What the chat's model can take; the composer offers only what applies.
     func capabilities(for chat: AIChatState) -> AIModelCapabilities {
-        switch model(for: chat) {
+        capabilities(for: model(for: chat))
+    }
+
+    func capabilities(for selection: AIModelSelection?) -> AIModelCapabilities {
+        switch selection {
         case .appleIntelligence?: return .appleIntelligence
         case .codex?: return .codex
         case .claude?: return .claudeCommand

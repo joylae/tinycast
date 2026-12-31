@@ -1,18 +1,15 @@
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import type { ReactNode } from "react";
 import { DocsProvider } from "../../components/docs-provider";
-import { DocsSidebarLinks } from "../../components/docs-sidebar-links";
+import {
+  DocsSidebarFooter,
+  DocsSidebarLinks,
+} from "../../components/docs-sidebar-links";
 import {
   DocsSearchButton,
   DocsSidebarButton,
 } from "../../components/docs-nav-buttons";
-import {
-  ChangelogLink,
-  DocsLink,
-  GitHubLink,
-  NavFrame,
-  SupportLink,
-} from "../../components/nav";
+import { GitHubLink, NavFrame, SupportLink } from "../../components/nav";
 import { Logo } from "../../components/ui/icon";
 import { site } from "../../data/site";
 import { source } from "../../lib/source";
@@ -26,7 +23,10 @@ export default function Layout({ children }: { children: ReactNode }) {
         // screen leaves a dead margin to the left of the sidebar. Full width
         // collapses that margin so the sidebar sits against the edge.
         containerProps={{ style: { "--fd-layout-width": "100%" } as never }}
-        sidebar={{ banner: <DocsSidebarLinks /> }}
+        sidebar={{
+          banner: <DocsSidebarLinks />,
+          footer: <DocsSidebarFooter />,
+        }}
         themeSwitch={{ enabled: false }}
         nav={{
           // Our own bar on phones, laid out like the site nav so nothing moves
@@ -35,8 +35,6 @@ export default function Layout({ children }: { children: ReactNode }) {
             <NavFrame className="[grid-area:header] md:hidden">
               <SupportLink />
               <GitHubLink />
-              <ChangelogLink />
-              <DocsLink />
               <DocsSearchButton />
               <DocsSidebarButton />
             </NavFrame>

@@ -8,8 +8,8 @@ discussion.
 
 ## Why we say no
 
-**Tinycast is not a copy of Raycast.** We don't add a feature only because Raycast has it. If
-Raycast already does what you need, it may be the better app for you, and that's fine.
+**Tinycast is not a copy of another launcher.** We don't add a feature only because another app has
+it. If another app already does what you need, it may be the better app for you, and that's fine.
 
 **Simple, light and fast comes first.** Each new option makes the app heavier and harder to keep
 working. So we keep fewer settings and fewer special cases.
@@ -94,8 +94,6 @@ launchers. We accept that to keep the app simple.
 - **⚠️ Copies from menu-bar helpers, like the Passwords menu.** The block list covers normal app
   windows only. Catching menu-bar helpers needs private Apple tools, so **those copies still land in
   your history.** Delete them by hand if you need to. ([#1407](https://github.com/abue-ammar/tinycast/issues/1407))
-- **A large ⌘Y Quick Look preview.** The preview pane already shows the selected item. ([#1067](https://github.com/abue-ammar/tinycast/issues/1067), [#740](https://github.com/abue-ammar/tinycast/issues/740),
-  [#1477](https://github.com/abue-ammar/tinycast/issues/1477))
 - **Open images in Preview.** **Instead:** use Show in Finder. ([#1328](https://github.com/abue-ammar/tinycast/issues/1328))
 - **Link previews or website icons.** ([#1330](https://github.com/abue-ammar/tinycast/issues/1330), [#747](https://github.com/abue-ammar/tinycast/issues/747))
 - **Keep a pasted item where it was.** A pasted item always moves to the top. ([#1577](https://github.com/abue-ammar/tinycast/issues/1577))
@@ -158,6 +156,8 @@ Tinycast is an all-in-one launcher, not a full window manager. Its window tools 
   assistant. ([#1550](https://github.com/abue-ammar/tinycast/issues/1550), [#1151](https://github.com/abue-ammar/tinycast/issues/1151), [#1145](https://github.com/abue-ammar/tinycast/issues/1145))
 - **AI-powered "smart" search.** Search stays fast and on-device. ([#1574](https://github.com/abue-ammar/tinycast/issues/1574), [#1528](https://github.com/abue-ammar/tinycast/issues/1528), [#1114](https://github.com/abue-ammar/tinycast/issues/1114))
 - **Old Raycast AI chats on import.** Raycast doesn't share that data. ([#1286](https://github.com/abue-ammar/tinycast/issues/1286))
+- **Quick Action results inside the palette, or a preview that stays open.** **Instead:** copy the
+  result with its copy button. ([#1360](https://github.com/abue-ammar/tinycast/issues/1360), [#1023](https://github.com/abue-ammar/tinycast/issues/1023))
 - **A proxy setting.** ([#430](https://github.com/abue-ammar/tinycast/issues/430))
 - **Your own dictation models or a personal word list.** Tinycast is not a dictation app.
   ([#1529](https://github.com/abue-ammar/tinycast/issues/1529), [#1332](https://github.com/abue-ammar/tinycast/issues/1332))
@@ -192,15 +192,14 @@ Tinycast is an all-in-one launcher, not a full window manager. Its window tools 
 
 - **Quit apps on their own, or "quit all except".** Everything stays manual. **Instead:** a custom
   command with AppleScript can quit apps. ([#1031](https://github.com/abue-ammar/tinycast/issues/1031), [#579](https://github.com/abue-ammar/tinycast/issues/579), [#698](https://github.com/abue-ammar/tinycast/issues/698))
-- **A timer, focus sessions, a flight tracker or confetti.** ([#1179](https://github.com/abue-ammar/tinycast/issues/1179), [#1025](https://github.com/abue-ammar/tinycast/issues/1025), [#1007](https://github.com/abue-ammar/tinycast/issues/1007), [#992](https://github.com/abue-ammar/tinycast/issues/992))
+- **A timer, focus sessions or confetti.** ([#1179](https://github.com/abue-ammar/tinycast/issues/1179), [#1025](https://github.com/abue-ammar/tinycast/issues/1025), [#992](https://github.com/abue-ammar/tinycast/issues/992))
 - **Brightness and volume for external monitors.** ([#1193](https://github.com/abue-ammar/tinycast/issues/1193))
 - **Fix accidental capitals as you type.** ([#1387](https://github.com/abue-ammar/tinycast/issues/1387))
 - **Type into Translate with auto direction.** ([#1032](https://github.com/abue-ammar/tinycast/issues/1032))
 - **The camera inside the palette.** It stays in its own window. ([#1578](https://github.com/abue-ammar/tinycast/issues/1578))
 - **Spelling suggestions in Define Word.** ([#1551](https://github.com/abue-ammar/tinycast/issues/1551))
 - **File Search extras:** Finder tags, folder search inside Finder or Open dialogs, Tab into a
-  folder, play controls for audio and video, and two Quick Look shortcuts. File Search finds files,
-  and that's all. ([#1001](https://github.com/abue-ammar/tinycast/issues/1001), [#326](https://github.com/abue-ammar/tinycast/issues/326), [#1125](https://github.com/abue-ammar/tinycast/issues/1125), [#685](https://github.com/abue-ammar/tinycast/issues/685), [#683](https://github.com/abue-ammar/tinycast/issues/683))
+  folder, and play controls for audio and video. File Search finds files, and that's all. ([#1001](https://github.com/abue-ammar/tinycast/issues/1001), [#326](https://github.com/abue-ammar/tinycast/issues/326), [#1125](https://github.com/abue-ammar/tinycast/issues/1125), [#685](https://github.com/abue-ammar/tinycast/issues/685), [#683](https://github.com/abue-ammar/tinycast/issues/683))
 - **Fetch website icons for Quicklinks.** **Instead:** pick an icon yourself. ([#826](https://github.com/abue-ammar/tinycast/issues/826))
 
 ## Things macOS or other apps won't let us do
@@ -229,7 +228,7 @@ These are on hold, not ruled out.
 
 1. Check this page first.
 2. Ask yourself: does it keep Tinycast simple, light and fast?
-3. If Raycast already does it well, Raycast may suit you better.
+3. If another app already does it well, it may suit you better.
 4. Want it anyway? Fork Tinycast and make it yours.
 
 Thank you for your ideas and your understanding.

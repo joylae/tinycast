@@ -49,7 +49,7 @@ struct ChatTranscriptView: View {
                         ChatMessageView(
                             message: message,
                             surface: surface,
-                            collapsesUserMessage: collapsesUserMessages && message.role == .user,
+                            collapsesUserMessage: collapsesUserMessages && message.id == messages.first?.id,
                             status: isLast ? status : nil,
                             onRegenerate: isLast && message.role == .assistant
                                 ? onRegenerate : nil,
@@ -193,18 +193,12 @@ private struct ChatMessageView: View, @MainActor Equatable {
     @State private var hovered = false
     @State private var expandsUserMessage = false
 
-    private var needsUserMessageFold: Bool {
-        collapsesUserMessage
-            && (message.text.count > 500 || message.text.filter(\.isNewline).count >= 10)
-    }
-
-    private var displayedUserMessage: String {
-        guard needsUserMessageFold, !expandsUserMessage else { return message.text }
-        if message.text.filter(\.isNewline).count >= 10 {
-            return message.text.split(separator: "\n", omittingEmptySubsequences: false)
-                .prefix(10).joined(separator: "\n") + "\n…"
-        }
-        return String(message.text.prefix(500)) + "…"
+    private var foldedText: String? {
+        guard collapsesUserMessage else { return nil }
+        let prefix = message.text.prefix(500)
+        let lines = prefix.split(separator: "\n", maxSplits: 10, omittingEmptySubsequences: false)
+        if lines.count > 10 { return lines.prefix(10).joined(separator: "\n") + "\n…" }
+        return prefix.endIndex == message.text.endIndex ? nil : String(prefix) + "…"
     }
 
     /// The fence is the choices' carrier, never prose: it is left out of the text and the copy.
@@ -347,11 +341,13 @@ private struct ChatMessageView: View, @MainActor Equatable {
             .environment(\.chatCitations, ChatReferences.numbers(for: references))
         } else {
             VStack(alignment: .leading, spacing: metrics.spacing.sm) {
+                let folded = foldedText
+                let displayedUserMessage = expandsUserMessage ? message.text : folded ?? message.text
                 Text(
                     highlight?.attributed(displayedUserMessage, leaf: [0])
                         ?? AttributedString(displayedUserMessage))
                     .findAnchor(highlight, leaf: [0])
-                if needsUserMessageFold {
+                if folded != nil {
                     Button(expandsUserMessage ? "Collapse" : "Show more") {
                         expandsUserMessage.toggle()
                     }
@@ -554,7 +550,7 @@ struct ChatImageThumbnail: View {
             if let decoded {
                 Image(nsImage: decoded)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
             } else {
                 Color.clear
             }

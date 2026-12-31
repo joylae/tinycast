@@ -9,25 +9,14 @@ enum ColorFormat: CaseIterable, Hashable, Sendable {
     case hslWithAlpha
     case oklch
 
-    var title: String {
+    var title: LocalizedStringResource {
         switch self {
-        case .hex: return String(localized: "Hex")
-        case .hexWithAlpha: return String(localized: "Hex with Alpha")
+        case .hex: return "Hex"
+        case .hexWithAlpha: return "Hex with Alpha"
         case .rgba: return "RGBA"
         case .hsl: return "HSL"
-        case .hslWithAlpha: return String(localized: "HSL with Alpha")
+        case .hslWithAlpha: return "HSL with Alpha"
         case .oklch: return "Oklch"
-        }
-    }
-
-    var englishName: String {
-        switch self {
-        case .hex: "Hex"
-        case .hexWithAlpha: "Hex with Alpha"
-        case .rgba: "RGBA"
-        case .hsl: "HSL"
-        case .hslWithAlpha: "HSL with Alpha"
-        case .oklch: "Oklch"
         }
     }
 

@@ -16,6 +16,7 @@ final class PaletteState {
     var query: String = "" { didSet { restoredSelection = nil } }
     @ObservationIgnored private(set) var restoredSelection: Int?
     var selection: Int = 0
+    var selectedWidget: LauncherWidget?
     /// True while an IME holds marked text, which leaves `query` empty. The panel publishes it.
     var isComposing = false
     var clipboardFilter: ClipboardFilter = .all {
@@ -27,6 +28,8 @@ final class PaletteState {
     var emojiGridColumnsOverride: EmojiGridColumns?
     /// Ordering out leaves the SwiftUI tree mounted, so a media preview needs this to stop playing.
     private(set) var isVisible = false
+    /// A launcher reset while hidden has no selection to preserve on the next show.
+    private(set) var isPoppedToRoot = false
     /// Changes every time the palette is shown so the search field can re-focus.
     var focusToken = UUID()
     /// Bumped when a screen opens fresh, so its list lands again even when nothing else changed.
@@ -56,6 +59,8 @@ final class PaletteState {
     private(set) var commandHeld = false
     /// A chord is a tap, so the numbering waits out the tap before it claims the trailing labels.
     @ObservationIgnored private var commandHoldTask: Task<Void, Never>?
+    /// Set by a chord: the numbering stays hidden until ⌘ is let go.
+    @ObservationIgnored private var commandChorded = false
     /// True while a form field owns the keyboard, so the palette's own text keys stay out of it.
     private(set) var isEditingField = false
     /// True while a control inside a screen has a list open, which owns the arrows and ↵ whole.
@@ -80,13 +85,29 @@ final class PaletteState {
 
     func noteVisible(_ visible: Bool) {
         isVisible = visible
+        if visible { isPoppedToRoot = false }
     }
 
     var canGoBack: Bool { !backStack.isEmpty }
 
+    func clampedSelection(rowCount: Int) -> Int {
+        rowCount == 0 ? 0 : min(max(selection, 0), rowCount - 1)
+    }
+
     func prepare(mode: PaletteMode) {
+        isPoppedToRoot = !isVisible && mode == .launcher
+        selectedWidget = nil
         backStack.removeAll()
         replace(mode: mode)
+    }
+
+    /// A disabled screen can also be underneath a second command opened by shortcut.
+    func removeScreen(_ mode: PaletteMode) {
+        if self.mode == mode {
+            prepare(mode: .launcher)
+        } else {
+            backStack.removeAll { $0.mode == mode }
+        }
     }
 
     /// Swap the screen in place, leaving whatever it was opened over still behind it.
@@ -192,14 +213,23 @@ final class PaletteState {
         commandHoldTask = nil
         guard held else {
             commandHeld = false
+            commandChorded = false
             return
         }
-        guard !commandHeld else { return }
+        guard !commandHeld, !commandChorded else { return }
         commandHoldTask = Task { [weak self] in
             try? await Task.sleep(for: Self.commandHoldDelay)
             guard !Task.isCancelled else { return }
             self?.commandHeld = true
         }
+    }
+
+    /// A chord's own work, such as Settings starting up, can outlast the hold delay.
+    func noteCommandChord() {
+        commandHoldTask?.cancel()
+        commandHoldTask = nil
+        commandChorded = true
+        commandHeld = false
     }
 
     func noteEditingField(_ editing: Bool) {

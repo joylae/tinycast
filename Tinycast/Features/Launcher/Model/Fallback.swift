@@ -31,18 +31,6 @@ enum Fallback: Hashable, Sendable {
         }
     }
 
-    init?(id: String) {
-        if let command = CommandID(rawValue: id),
-            let builtin = Builtin.allCases.first(where: { $0.command == command })
-        {
-            self = .builtin(builtin)
-        } else if let quicklink = Quicklink.id(fromEntryID: id) {
-            self = .quicklink(quicklink)
-        } else {
-            return nil
-        }
-    }
-
     var openVerb: LocalizedStringResource {
         switch self {
         case .builtin(.quickAI): return "Ask Quick AI"

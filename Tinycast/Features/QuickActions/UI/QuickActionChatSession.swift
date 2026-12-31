@@ -4,63 +4,102 @@ import Observation
 @MainActor
 @Observable
 final class QuickActionChatSession {
+    enum Turn {
+        case initial
+        case followUp(String)
+        case regenerate
+    }
+
     let action: QuickAction
     let original: String
-    let instructions: String
     let chat: AIChatState
     let toolSessionID = UUID()
-    @ObservationIgnored private var generation = 0
+    private let instructions: String
+    private let provider: @MainActor (AIModelSelection?, UUID) async throws -> any AIProvider
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var cachedDiff: (result: String, chunks: [TextDiffEngine.Chunk])?
     private(set) var isPreparing = false
 
-    var model: AIModelSelection? { chat.session.model }
-    var isWorking: Bool { isPreparing || chat.isStreaming }
-    var primaryAction: AIChatState.PrimaryAction {
-        if isWorking { return .stop }
-        return chat.primaryAction(draft: "")
-    }
     init(
-        action: QuickAction, original: String, instructions: String,
-        model: AIModelSelection?, chat: AIChatState
+        action: QuickAction, original: String, instructions: String, model: AIModelSelection?,
+        chat: AIChatState,
+        provider: @escaping @MainActor (AIModelSelection?, UUID) async throws -> any AIProvider
     ) {
         self.action = action
         self.original = original
         self.instructions = instructions
         self.chat = chat
+        self.provider = provider
         chat.usePreset(
             ChatPreset(
                 name: action.title, iconSymbol: action.symbol, instructions: instructions,
                 model: model))
     }
 
-    func selectModel(_ selection: AIModelSelection) {
-        chat.setModel(selection)
-    }
+    var isWorking: Bool { isPreparing || chat.isStreaming }
 
-    func outputBudget(using provider: any AIProvider) -> Int {
-        QuickActionRunner.maxOutputTokens(
-            for: action, selection: original, on: provider)
-    }
-
-    func start(_ work: @escaping @MainActor () async -> Void) {
-        generation += 1
-        let mine = generation
-        self.work?.cancel()
+    @discardableResult
+    func start(_ turn: Turn) -> Bool {
+        guard !isWorking else { return false }
+        if case .followUp(let text) = turn {
+            guard !chat.session.messages.isEmpty,
+                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return false }
+        }
         isPreparing = true
-        self.work = Task { [weak self] in
-            await work()
-            guard let self, mine == generation else { return }
-            isPreparing = false
-            self.work = nil
+        let model = chat.session.model
+        work = Task { [weak self, provider, toolSessionID] in
+            guard !Task.isCancelled else { return }
+            let resolved: any AIProvider
+            do {
+                resolved = try await provider(model, toolSessionID)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                finishPreparing()
+                chat.report(error.localizedDescription)
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            finishPreparing()
+            guard chat.session.model == model else {
+                start(turn)
+                return
+            }
+            run(chat.session.messages.isEmpty ? .initial : turn, using: resolved)
+        }
+        return true
+    }
+
+    private func run(_ turn: Turn, using provider: any AIProvider) {
+        let budget = provider is AppleIntelligenceProvider
+            ? AppleIntelligence.contextBudget : ChatSession.defaultTextBudget
+        let limit = QuickActionRunner.maxOutputTokens(for: action, selection: original, on: provider)
+        switch turn {
+        case .initial:
+            chat.send(
+                original, using: provider, instructions: instructions, contextBudget: budget,
+                requestText: QuickActionPrompt.message(for: action, selection: original),
+                maxOutputTokens: limit)
+        case .followUp(let text):
+            chat.send(
+                text, using: provider, instructions: instructions, contextBudget: budget,
+                maxOutputTokens: limit)
+        case .regenerate:
+            chat.regenerate(
+                using: provider, instructions: instructions, contextBudget: budget,
+                maxOutputTokens: limit)
         }
     }
 
-    func stop() {
-        generation += 1
-        work?.cancel()
-        work = nil
+    private func finishPreparing() {
         isPreparing = false
+        work = nil
+    }
+
+    func stop() {
+        work?.cancel()
+        if isPreparing { chat.report(String(localized: "Cancelled")) }
+        finishPreparing()
         chat.cancel()
     }
 

@@ -1,12 +1,12 @@
 import Foundation
 
 struct ChatMessage: Identifiable, Equatable, Sendable {
-    enum Role: String, Equatable, Sendable {
+    enum Role: String, Codable, Equatable, Sendable {
         case user
         case assistant
     }
 
-    enum State: String, Equatable, Sendable {
+    enum State: String, Codable, Equatable, Sendable {
         case streaming
         case complete
         case failed
@@ -62,10 +62,6 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     /// The next search or call's place among the reply's: with no text between, offsets tie.
     var nextSequence: Int { searches.count + toolUses.count }
 
-    var reasoningText: String {
-        reasoning.map(\.text).joined(separator: "\n\n")
-    }
-
     /// The reply split around what it did: thinking, search or tool, text… each where it happened.
     var segments: [ChatSegment] {
         // At one offset, thinking came first: a model thinks, then searches or calls.
@@ -101,7 +97,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     }
 }
 
-struct ChatSearch: Equatable, Hashable, Sendable {
+struct ChatSearch: Codable, Equatable, Hashable, Sendable {
     var query: String?
     var isComplete: Bool
     /// Characters of reply text that had arrived when the search began.
@@ -110,8 +106,8 @@ struct ChatSearch: Equatable, Hashable, Sendable {
 }
 
 /// One tool call inside a reply: live while it runs, a record of what ran once it is done.
-struct ChatToolUse: Equatable, Hashable, Sendable {
-    enum State: String, Equatable, Hashable, Sendable {
+struct ChatToolUse: Codable, Equatable, Hashable, Sendable {
+    enum State: String, Codable, Equatable, Hashable, Sendable {
         case running
         case completed
         case failed
@@ -134,7 +130,6 @@ struct ChatToolUse: Equatable, Hashable, Sendable {
 
 extension Array where Element == ChatToolUse {
     var runningCall: ChatToolUse? { last { $0.state == .running } }
-    var isLive: Bool { runningCall != nil }
     var failedCount: Int { count { $0.state == .failed } }
 
     var completedLabel: String {
@@ -145,7 +140,7 @@ extension Array where Element == ChatToolUse {
 }
 
 /// One stretch of thinking: a reply may think, answer, then think again before going on.
-struct ChatReasoning: Equatable, Hashable, Sendable {
+struct ChatReasoning: Codable, Equatable, Hashable, Sendable {
     var text: String
     /// Characters of reply text that had arrived when this stretch began.
     let textOffset: Int

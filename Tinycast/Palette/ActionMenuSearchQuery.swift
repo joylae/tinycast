@@ -13,9 +13,14 @@ struct ActionMenuSearchQuery {
 
     func score(_ candidate: String, englishTitle: String? = nil) -> Int? {
         guard let needle else { return 0 }
-        let titles = [candidate] + (englishTitle.map { [$0] } ?? []) + Pinyin.aliases(for: candidate)
-        return titles.compactMap {
-            FuzzyMatch.score(needle, candidate: $0)
-        }.max()
+        var best = FuzzyMatch.score(needle, candidate: candidate)
+        func consider(_ alias: String) {
+            if let score = FuzzyMatch.score(needle, candidate: alias) {
+                best = max(score, best ?? score)
+            }
+        }
+        if let englishTitle, englishTitle != candidate { consider(englishTitle) }
+        for alias in Pinyin.aliases(for: candidate) { consider(alias) }
+        return best
     }
 }

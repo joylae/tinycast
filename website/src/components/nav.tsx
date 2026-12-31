@@ -1,4 +1,5 @@
-import { BookOpen, History, Star } from "lucide-react";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { StarIcon } from "@hugeicons/core-free-icons";
 import type { ReactNode } from "react";
 import { nav, site } from "../data/site";
 import { cn } from "../lib/cn";
@@ -10,7 +11,7 @@ import { DiscordLogo, GitHubLogo, SupportIcon } from "./ui/icon";
 import { iconButtonClass } from "./ui/icon-button";
 import { Link } from "./ui/link";
 import { SiteBrand } from "./ui/site-brand";
-import { ThemeSwitch } from "./ui/theme-toggle";
+import { StarCount } from "./ui/star-count";
 
 // One thin bar on a hairline, see-through over the hero and glass once the page
 // scrolls. Phones get the docs bar's search and drawer, so both bars match.
@@ -38,14 +39,10 @@ export function Nav() {
         <SupportLink />
         <GitHubLink />
         <DiscordLink className="max-md:hidden" />
-        <div className="flex items-center gap-0.5 md:hidden">
-          <ChangelogLink />
-          <DocsLink />
+        <div className="flex items-center md:hidden">
           <DocsSearchButton />
           <DocsSidebarButton />
         </div>
-        {/* Hidden while the site is dark only. */}
-        <ThemeSwitch className="hidden" />
       </NavFrame>
       {/* Outside the header: its backdrop filter would pin a fixed drawer to the bar. */}
       <SiteMenuDrawer banner={<DocsSidebarLinks />} />
@@ -75,7 +72,7 @@ export function NavFrame({
         <SiteBrand />
         {sections}
         {/* Pulls the last icon's inner padding out, so the edges match the logo's. */}
-        <div className="-mr-2 ml-auto flex items-center gap-0.5">
+        <div className="-mr-2 ml-auto flex items-center md:gap-0.5">
           {children}
         </div>
       </div>
@@ -105,7 +102,7 @@ export async function GitHubLink() {
       href={site.repo}
       target="_blank"
       rel="noreferrer"
-      aria-label={stars ? `${stars} stars on GitHub` : "View source on GitHub"}
+      aria-label={stars ? undefined : "View source on GitHub"}
       title="View source on GitHub"
       className={
         stars
@@ -116,8 +113,8 @@ export async function GitHubLink() {
       <GitHubLogo size={18} />
       {stars && (
         <span className="inline-flex items-center gap-1 font-mono text-caption">
-          <Star size={12} aria-hidden="true" />
-          {stars}
+          <HugeiconsIcon icon={StarIcon} size={12} aria-hidden="true" />
+          <StarCount initial={stars} />
         </span>
       )}
     </a>
@@ -136,31 +133,5 @@ export function DiscordLink({ className }: { className?: string }) {
     >
       <DiscordLogo size={18} />
     </a>
-  );
-}
-
-export function ChangelogLink() {
-  return (
-    <Link
-      href="/changelog"
-      aria-label="Changelog"
-      title="Changelog"
-      className={iconButtonClass}
-    >
-      <History size={18} />
-    </Link>
-  );
-}
-
-export function DocsLink() {
-  return (
-    <Link
-      href="/docs"
-      aria-label="Documentation"
-      title="Documentation"
-      className={iconButtonClass}
-    >
-      <BookOpen size={18} />
-    </Link>
   );
 }

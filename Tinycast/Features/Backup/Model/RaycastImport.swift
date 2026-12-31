@@ -1,7 +1,7 @@
 import Foundation
 
 /// The independently importable categories in a Raycast export, so the user can pick a subset.
-struct RaycastImportOptions: OptionSet, Sendable {
+struct RaycastImportOptions: OptionSet, Codable, Sendable {
     let rawValue: Int
     static let shortcuts = RaycastImportOptions(rawValue: 1 << 0)
     static let favorites = RaycastImportOptions(rawValue: 1 << 1)
@@ -22,6 +22,18 @@ struct RaycastImportOptions: OptionSet, Sendable {
 
 /// What a `.rayconfig` yields, before it reaches the app. See docs/features/raycast-import.md.
 enum RaycastImport {
+    struct SkippedShortcuts: Sendable, Equatable {
+        var unsupported = 0
+        var unsupportedWindows = 0
+        var unavailableApps = 0
+        var duplicates = 0
+        var unsupportedHyperKey = false
+
+        mutating func recordUnsupported(window: Bool) {
+            if window { unsupportedWindows += 1 } else { unsupported += 1 }
+        }
+    }
+
     struct Result {
         var backup: SettingsBackup
         var clipboard: [ClipboardItem]
@@ -29,6 +41,7 @@ enum RaycastImport {
         var quicklinks: [Quicklink]
         /// Image clips whose file no longer exists, reported so the UI can note them.
         var missingImages: Int
+        var skipped = SkippedShortcuts()
 
         /// Trimmed to the chosen categories; `apply()` being per-field, dropping is enough.
         func selecting(_ options: RaycastImportOptions) -> Result {
@@ -83,7 +96,8 @@ enum RaycastImport {
                 clipboard: keepClipboard ? clipboard : [],
                 snippets: options.contains(.snippets) ? snippets : [],
                 quicklinks: options.contains(.quicklinks) ? quicklinks : [],
-                missingImages: keepClipboard ? missingImages : 0)
+                missingImages: keepClipboard ? missingImages : 0,
+                skipped: options.contains(.shortcuts) ? skipped : SkippedShortcuts())
         }
     }
 }

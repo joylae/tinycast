@@ -1621,12 +1621,14 @@ const querystring = {
   },
   stringify(object) {
     const pairs = [];
-    for (const key of Object.keys(object || {})) {
-      const value = object[key];
-      if (Array.isArray(value)) for (const item of value) pairs.push([key, String(item)]);
-      else pairs.push([key, String(value)]);
+    for (const [key, value] of Object.entries(object || {})) {
+      const name = encodeURIComponent(key);
+      for (const item of Array.isArray(value) ? value : [value]) {
+        const scalar = ["string", "boolean", "bigint"].includes(typeof item) || Number.isFinite(item);
+        pairs.push(name + "=" + (scalar ? encodeURIComponent(item) : ""));
+      }
     }
-    return pairs.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join("&");
+    return pairs.join("&");
   },
   escape: encodeURIComponent,
   unescape: decodeURIComponent,

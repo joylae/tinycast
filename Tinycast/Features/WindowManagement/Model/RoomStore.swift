@@ -13,20 +13,27 @@ final class RoomStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let decoded =
-            defaults.data(forKey: Self.defaultsKey)
-            .flatMap { try? JSONDecoder().decode([LossyRoom].self, from: $0) }?
-            .compactMap(\.room) ?? []
+        let decoded = Self.decoded(from: defaults)
         rooms = Self.sanitized(decoded)
         if rooms != decoded { persist() }
     }
 
-    func room(id: UUID) -> Room? {
-        rooms.first { $0.id == id }
+    /// Adopts what another process stored, without writing it back.
+    func reload() {
+        let stored = Self.sanitized(Self.decoded(from: defaults))
+        guard stored != rooms else { return }
+        rooms = stored
+        onChange?(stored)
     }
 
-    func room(entryID: String) -> Room? {
-        Room.id(fromEntryID: entryID).flatMap(room)
+    private static func decoded(from defaults: UserDefaults) -> [Room] {
+        defaults.data(forKey: defaultsKey)
+            .flatMap { try? JSONDecoder().decode([LossyRoom].self, from: $0) }?
+            .compactMap(\.room) ?? []
+    }
+
+    func room(id: UUID) -> Room? {
+        rooms.first { $0.id == id }
     }
 
     func room(named name: String) -> Room? {

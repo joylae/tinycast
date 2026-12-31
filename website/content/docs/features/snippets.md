@@ -83,7 +83,8 @@ different snippets folder, the shortcut is cleared. Snippet shortcuts aren't inc
 
 Each snippet is one Markdown file in Tinycast's Application Support folder. To use another folder,
 click **Choose…** next to **Snippets Folder** in **Settings → Snippets**. Tinycast uses that folder
-as it is and doesn't move existing files. Frontmatter is optional.
+as it is and doesn't move existing files. Frontmatter is optional. To keep snippets the same on
+all your Macs, turn on [iCloud Sync](/docs/features/icloud-sync).
 
 ```markdown
 ---
@@ -132,8 +133,7 @@ Each channel has its own folder, so the stable and beta versions never share sni
 | `{snippet:Name}`               | Another snippet, inserted inline                                   |
 | `{cursor}`                     | Where the cursor goes afterward                                    |
 
-These match [Raycast's dynamic placeholders](https://manual.raycast.com/dynamic-placeholders), so
-snippets you import keep working. Raycast's `{selectedText}` and `{query}` also work, as
+Snippets imported from Raycast keep working: `{selectedText}` and `{query}` also work, as
 `{selection}` and `{argument}`. `{snippet name="Name"}` works the same as `{snippet:Name}`.
 
 A value only needs quotes if it contains `|`. Without quotes, a value continues up to the next

@@ -20,16 +20,23 @@ final class SnippetsStore {
     var onSnapshot: ((SnippetRepository.Snapshot) -> Void)?
 
     private var repository: SnippetRepository
+    private let waitBeforeReload: @MainActor (Duration) async throws -> Void
     @ObservationIgnored private var directoryWatcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var fileWatchers: [String: DispatchSourceFileSystemObject] = [:]
-    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var watcherRetryTask: Task<Void, Never>?
     private var generation = 0
     private var watcherGeneration = 0
     private var isStarted = false
 
-    init(repository: SnippetRepository = SnippetRepository()) {
+    init(
+        repository: SnippetRepository = SnippetRepository(),
+        waitBeforeReload: @escaping @MainActor (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        }
+    ) {
         self.repository = repository
+        self.waitBeforeReload = waitBeforeReload
         snippetsDirectory = repository.snippetsDirectory
     }
 
@@ -91,10 +98,13 @@ final class SnippetsStore {
     @discardableResult
     func importSnippets(_ imported: [Snippet]) async throws -> [StoredSnippet] {
         guard !imported.isEmpty else { return [] }
-        let created = try await performMutation { try $0.create(imported) }
-        guard isStarted else { return created }
-        let createdIDs = Set(created.map(\.id))
-        publishLocal(records: snippets.filter { !createdIDs.contains($0.id) } + created)
+        let destination = snippetsDirectory
+        let created = try await performMutation { try $0.importSnippets(imported) }
+        guard isStarted, destination == snippetsDirectory else { return created }
+        if !created.isEmpty {
+            let createdIDs = Set(created.map(\.id))
+            publishLocal(records: snippets.filter { !createdIDs.contains($0.id) } + created)
+        }
         scheduleReload(after: .zero)
         return created
     }
@@ -127,6 +137,37 @@ final class SnippetsStore {
         guard isStarted else { return }
         publishLocal(records: snippets.filter { $0.id != id })
         scheduleReload(after: .zero)
+    }
+
+    // MARK: - Sync
+
+    /// Each file's bytes by name; nil unless the store is running and its folder has listed.
+    func syncedFiles() async -> [String: Data]? {
+        guard isStarted, state == .ready else { return nil }
+        let repository = repository
+        return await Task.detached(priority: .utility) { try? repository.files() }.value
+    }
+
+    func syncedFile(named name: String) async -> Data? {
+        guard isStarted else { return nil }
+        let url = snippetsDirectory.appendingPathComponent(name)
+        return await Task.detached(priority: .utility) { try? Data(contentsOf: url) }.value
+    }
+
+    /// Writes and trashes what another Mac changed; false when the folder refused.
+    func applySynced(_ files: [String: Data], trashing names: Set<String>) async -> Bool {
+        guard isStarted else { return false }
+        let succeeded =
+            (try? await performMutation { try $0.apply(writing: files, trashing: names) }) != nil
+        scheduleReload(after: .zero)
+        return succeeded
+    }
+
+    func setAside(_ name: String) async -> Bool {
+        guard isStarted else { return false }
+        let succeeded = (try? await performMutation { try $0.setAside(fileName: name) }) != nil
+        scheduleReload(after: .zero)
+        return succeeded
     }
 
     func record(id: StoredSnippet.ID) -> StoredSnippet? {
@@ -238,10 +279,10 @@ final class SnippetsStore {
     private func scheduleReload(after delay: Duration, showLoadingState: Bool = false) {
         guard isStarted else { return }
         reloadTask?.cancel()
-        reloadTask = Task { [weak self] in
+        reloadTask = Task { [weak self, waitBeforeReload] in
             if delay != .zero {
                 do {
-                    try await Task.sleep(for: delay)
+                    try await waitBeforeReload(delay)
                 } catch {
                     return
                 }

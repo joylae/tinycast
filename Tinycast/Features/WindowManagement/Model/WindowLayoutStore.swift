@@ -12,19 +12,26 @@ final class WindowLayoutStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let decoded =
-            defaults.data(forKey: Self.defaultsKey)
-            .flatMap { try? JSONDecoder().decode([WindowLayout].self, from: $0) } ?? []
+        let decoded = Self.decoded(from: defaults)
         layouts = Self.sanitized(decoded)
         if layouts != decoded { persist() }
     }
 
-    func layout(id: UUID) -> WindowLayout? {
-        layouts.first { $0.id == id }
+    /// Adopts what another process stored, without writing it back.
+    func reload() {
+        let stored = Self.sanitized(Self.decoded(from: defaults))
+        guard stored != layouts else { return }
+        layouts = stored
+        onChange?(stored)
     }
 
-    func layout(entryID: String) -> WindowLayout? {
-        WindowLayout.id(fromEntryID: entryID).flatMap(layout)
+    private static func decoded(from defaults: UserDefaults) -> [WindowLayout] {
+        defaults.data(forKey: defaultsKey)
+            .flatMap { try? JSONDecoder().decode([WindowLayout].self, from: $0) } ?? []
+    }
+
+    func layout(id: UUID) -> WindowLayout? {
+        layouts.first { $0.id == id }
     }
 
     // Takes a whole draft, so adding a field doesn't churn every call site.
